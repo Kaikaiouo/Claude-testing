@@ -366,6 +366,22 @@
       location: LOCATIONS.some(l => l.name === f.location) ? f.location : '冷藏',
       quantity: qty >= 1 && qty <= 99 ? qty : 1, bought: !!f.bought, addedAt: Number.isFinite(f.addedAt) ? f.addedAt : now };
   }
+  // 購物清單輸入框:一次可打多樣(頓號、逗號分隔),數量寫法與批次輸入相同。
+  // 認不準的整段當品名、數量 1,不丟掉使用者打的字
+  function parseShopInput(text) {
+    const out = [];
+    for (let raw of String(text || '').split(/[\n\r,,、;;]+/)) {
+      raw = raw.trim(); if (!raw) continue;
+      const line = normalizeCount(halfWidth(raw).trim());
+      const m = /^(.*?)\s*[x×*X]\s*(\d{1,4})\s*[^\s\d]{0,2}$/.exec(line)
+        || /^(.*?\D)\s*(?<!\d)(\d{1,2})\s*(?:個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根)$/.exec(line)
+        || /^(.*?[^\sA-Za-z\d\-.\/])\s+(\d{1,2})$/.exec(line);
+      const name = m ? m[1].trim() : '', qty = m ? +m[2] : 0;
+      out.push(name && qty >= 1 && qty <= 99 && !/[\/.\-:]$/.test(name) ? { name, quantity: qty } : { name: raw, quantity: 1 });
+    }
+    return out.slice(0, 50);
+  }
+
   // 回傳新陣列;同名(忽略大小寫)且尚未買的項目合併數量(上限 99)
   function addShopping(list, f, now = Date.now()) {
     const it = makeShopItem(f, undefined, now); if (!it) return { list, added: null, merged: false };
@@ -473,11 +489,14 @@
     return new TextDecoder('utf-8').decode(bytes);
   }
   // 試算表存檔常把日期改成 2026/12/1;也接受民國年(115/12/1)。認不得的原樣回傳,交給後續驗證擋下
+  // 另外認全形數字、「2026年12月1日」、「20261201」、帶時間的儲存格;只有年月算到月底(與批次輸入一致)
   function looseDate(s) {
-    const m = /^(\d{3,4})([-/.])(\d{1,2})\2(\d{1,2})$/.exec(s);
-    if (!m) return s;
-    const y = m[1].length === 3 ? +m[1] + 1911 : +m[1];
-    return `${y}-${pad(+m[3])}-${pad(+m[4])}`;
+    const t = halfWidth(s).trim().replace(/\s+(?:[上下]午\s*)?\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?$/i, '');
+    const year = y => (y.length === 3 ? +y + 1911 : +y);
+    let m = /^(?:民國)?(\d{3,4})([-/.])(\d{1,2})\2(\d{1,2})$/.exec(t) || /^(?:民國)?(\d{3,4})(年)(\d{1,2})月(\d{1,2})[日號]$/.exec(t) || /^(20\d{2})()(\d{2})(\d{2})$/.exec(t);
+    if (m) return `${year(m[1])}-${pad(+m[3])}-${pad(+m[4])}`;
+    m = /^(20\d{2})[-/.](\d{1,2})$/.exec(t) || /^(?:民國)?(\d{3,4})年(\d{1,2})月$/.exec(t);
+    return (m && monthEnd(year(m[1]), +m[2])) || s;
   }
   function parseCSV(text, today, existing = []) {
     const rows = parseCSVRows(text);
@@ -492,7 +511,7 @@
     const items = []; let skipped = 0, duplicates = 0;
     for (const r of rows.slice(1).slice(0, 2000)) {
       const done = get(r, '已處理') === '是';
-      const res = makeItem({ name: get(r, '名稱'), category: get(r, '類別'), location: get(r, '位置'), quantity: get(r, '數量') || 1, purchase: looseDate(get(r, '購買日')) || today, expiry: looseDate(get(r, '到期日')), estimated: get(r, '到期日為估算') === '是', notes: get(r, '備註') }, today);
+      const res = makeItem({ name: get(r, '名稱'), category: get(r, '類別'), location: get(r, '位置'), quantity: halfWidth(get(r, '數量')) || 1, purchase: looseDate(get(r, '購買日')) || today, expiry: looseDate(get(r, '到期日')), estimated: get(r, '到期日為估算') === '是', notes: get(r, '備註') }, today);
       if (!res.item) { skipped++; continue; }
       const key = keyOf(res.item), pool = done ? doneLeft : pendingLeft, left = pool.get(key) || 0;
       if (left) { pool.set(key, left - 1); duplicates++; continue; }
@@ -860,7 +879,16 @@
     const t = s.indexOf('十');
     return t < 0 ? d(s) : (t ? d(s[0]) : 1) * 10 + (s[t + 1] ? d(s[t + 1]) : 0);
   }
+  // 打=12 個:「雞蛋一打」「半打啤酒」。上限 8 打(數量最多 99);打火機、打拋豬等品名不算
+  const DOZEN = '(半|[一兩二三四五六七八]|(?<!\\d)[1-8])打';
+  const DOZEN_SUFFIX = new RegExp(`(?<![十第])\\s*${DOZEN}(?=\\s|$)`);
+  const DOZEN_PREFIX = new RegExp(`^${DOZEN}(?![火拋包蠟掃字印氣])\\s*(\\D.*)$`);
+  const dozens = n => (n === '半' ? 6 : cnNumber(n) * 12);
   function normalizeCount(line) {
+    const ds = DOZEN_SUFFIX.exec(line);
+    if (ds && ds.index > 0) return `${line.slice(0, ds.index)} x${dozens(ds[1])}${line.slice(ds.index + ds[0].length)}`;
+    const dp = DOZEN_PREFIX.exec(line);
+    if (dp && !/[x×*X]\s*\d/.test(dp[2])) return `${dp[2]} x${dozens(dp[1])}`;
     const m = NUM_SUFFIX.exec(line);
     if (m && m.index > 0) return `${line.slice(0, m.index)} ${cnNumber(m[1])}${m[2]}${line.slice(m.index + m[0].length)}`;
     const p = NOT_COUNT.test(line) ? null : NUM_PREFIX.exec(line);
@@ -955,7 +983,7 @@ ${lines}
     return { days, overdue, later };
   }
 
-  const api = { reopenItem, doneMark, finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, addShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
+  const api = { reopenItem, doneMark, finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, parseShopInput, addShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.HK = api;
 })();

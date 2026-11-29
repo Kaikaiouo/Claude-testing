@@ -129,7 +129,7 @@
     const list = $(at.list);
     // 順序:原本那顆按鈕 → 同一物品的列 → 遞補到原位置的那一列 → 新增按鈕
     const rows = rowsOf(list), next = rows[Math.min(at.idx, rows.length - 1)];
-    const target = byKey(at.key, list) || byKey(at.key.replace(/:[a-z]+$/, ':info'), list) || (next && next.querySelector('.info')) || addBtn();
+    const target = byKey(at.key, list) || byKey(at.key.replace(/:[a-z]+$/, ':info'), list) || (next && next.querySelector('.info')) || byKey(at.key.replace(/:[a-z]+$/, ':info'), $('list')) || addBtn(); // 最後一個:跟著物品回到待處理清單
     if (target) target.focus({ preventScroll: true });
   }
 
@@ -362,8 +362,10 @@
   $('shopClose').onclick = () => { $('shopWrap').hidden = true; };
   onBackdrop('shopWrap', () => { $('shopWrap').hidden = true; });
   $('shopAdd').onsubmit = e => {
-    e.preventDefault(); const inp = $('shopName'), name = inp.value.trim(); if (!name) { inp.focus(); return; }
-    addToShopping({ name, quantity: 1 }); inp.value = ''; showShop(); $('shopName').focus();
+    e.preventDefault(); const inp = $('shopName'), list = HK.parseShopInput(inp.value); if (!list.length) { inp.focus(); return; }
+    for (const x of list) addToShopping(x);
+    inp.value = ''; showShop(); $('shopName').focus();
+    announce(`已加入購物清單:${list.map(x => x.name + (x.quantity > 1 ? ` ${x.quantity} 份` : '')).join('、')}`);
   };
 
   // ---------- 表單 ----------

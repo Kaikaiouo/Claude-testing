@@ -1120,3 +1120,27 @@ test('一次新增:單獨隔開的位置詞,不用 @ 也認得', () => {
   assert.strictEqual(bulkOne('冷凍水餃')[0], '冷凍水餃');
   assert.strictEqual(bulkOne('冷凍 水餃')[0], '冷凍 水餃');
 });
+
+test('一打、半打換成個數;打火機、打拋豬不算', () => {
+  assert.deepStrictEqual(bulkOne('雞蛋一打').slice(0, 2), ['雞蛋', 12]);
+  assert.deepStrictEqual(bulkOne('半打啤酒').slice(0, 2), ['啤酒', 6]);
+  assert.deepStrictEqual(bulkOne('雞蛋 兩打 12/3'), ['雞蛋', 24, '冷藏', '2026-12-03', false]);
+  for (const n of ['打火機', '打拋豬', '蘇打', '一打火機']) assert.deepStrictEqual(bulkOne(n).slice(0, 2), [n, 1]);
+});
+
+test('購物清單輸入:多樣、數量;認不準的整段保留', () => {
+  const p = s => HK.parseShopInput(s).map(x => [x.name, x.quantity]);
+  assert.deepStrictEqual(p('雞蛋兩盒、鮮奶 x2,豆腐\n半打啤酒'), [['雞蛋', 2], ['鮮奶', 2], ['豆腐', 1], ['啤酒', 6]]);
+  assert.deepStrictEqual(p('可樂 6'), [['可樂', 6]]);
+  assert.deepStrictEqual(p('2盒雞蛋'), [['雞蛋', 2]]);
+  for (const n of ['維他命B12', 'iPhone 15', 'WD-40', '3號電池', '衛生紙 120', '三明治']) assert.deepStrictEqual(p(n), [[n, 1]]);
+  assert.deepStrictEqual(p(' 、 '), []);
+});
+
+test('CSV 匯入:全形、中文年月日、無分隔、帶時間、只有年月的日期', () => {
+  const date = v => { const r = HK.parseCSV(`名稱,到期日,數量\n米,${v},２`, '2026-11-29'); return r.items[0] ? [r.items[0].expiry, r.items[0].quantity] : null; };
+  for (const v of ['２０２６／１２／１', '2026年12月1日', '民國115年12月1日', '20261201', '2026/12/1 00:00', '2026/12/1 上午 12:00:00']) assert.deepStrictEqual(date(v), ['2026-12-01', 2], v);
+  assert.deepStrictEqual(date('2027/05'), ['2027-05-31', 2]);
+  assert.deepStrictEqual(date('116年2月'), ['2027-02-28', 2]);
+  for (const v of ['20261301', '2027/13', '12.03.2026']) assert.strictEqual(date(v), null, v);
+});
