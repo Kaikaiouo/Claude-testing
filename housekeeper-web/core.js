@@ -814,9 +814,34 @@
   const DATE_LABEL = '(?:有效期限|有效日期|保存期限|賞味期限|到期日|效期|期限|到期|exp(?:iry)?\\.?)';
   const DATE_TAIL = new RegExp(`^(.*?)\\s*[((【]?\\s*(?:${DATE_LABEL}\\s*[::]?\\s*)?(?:(?:民國)?\\s*(?<!\\d)(\\d{4}|1\\d{2})[-/.年])?(?<!\\d)(\\d{1,2})[-/.月](\\d{1,2})[日號]?\\s*(?:前|止|到期)?\\s*[))】]?$`, 'i');
   const DATE_SOLID = new RegExp(`^(.*?)(?:\\s+|${DATE_LABEL}\\s*[::]?\\s*)(20\\d{2})(\\d{2})(\\d{2})$`, 'i');
+  // 只標年月(藥品、保養品常見):「2027/05」「2027年5月」「115年5月」,與拍照辨識相同,取該月最後一天
+  const DATE_MONTH = new RegExp(`^(.*?)(?:\\s+|${DATE_LABEL}\\s*[::]?\\s*)(?:(?:民國)?(1\\d{2})年(\\d{1,2})月|(20\\d{2})[-/.年](\\d{1,2})月?)\\s*(?:到期)?$`, 'i');
+  // 口語日期:一定要跟品名隔開(空格或「到期日:」之類的標籤),免得切到品名
+  const DATE_REL = new RegExp(`^(.*?)(?:\\s+|${DATE_LABEL}\\s*[::]?\\s*)(今天|明天|大後天|後天|(\\d{1,3}|[一二兩三四五六七八九十]{1,3})天後)\\s*(?:到期)?$`, 'i');
+  const stripLabel = s => s.replace(new RegExp(`\\s*${DATE_LABEL}\\s*[::]?$`, 'i'), '').trim();
+  function monthEnd(y, mo) {
+    if (!(mo >= 1 && mo <= 12)) return null;
+    return `${y}-${pad(mo)}-${pad(new Date(Date.UTC(y, mo, 0)).getUTCDate())}`;
+  }
+  // 全形的數字、斜線、乘號、空格換成半形(中文輸入法全形模式、貼上的文字);其他全形字不動
+  function halfWidth(text) {
+    return String(text || '').replace(/[\uFF10-\uFF19\uFF0F\uFF58\uFF38\uFF0A]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+      .replace(/\u3000/g, ' ').replace(/(\d)([\uFF0E\uFF0D])(?=\d)/g, (_, d, p) => d + (p === '\uFF0E' ? '.' : '-'));
+  }
   function splitDate(text, today) {
+    const rel = DATE_REL.exec(text);
+    if (rel) {
+      const name = stripLabel(rel[1]), fixed = { 今天: 0, 明天: 1, 後天: 2, 大後天: 3 }[rel[2]];
+      const days = fixed !== undefined ? fixed : cnNumber(rel[3]);
+      return name && days >= 0 && days <= 999 && parseDay(today) !== null ? { name, date: addDays(today, days) } : null;
+    }
+    const mm = DATE_MONTH.exec(text);
+    if (mm) {
+      const name = stripLabel(mm[1]), date = monthEnd(mm[2] ? +mm[2] + 1911 : +mm[4], +(mm[3] || mm[5]));
+      return name && date ? { name, date } : null;
+    }
     const m = DATE_SOLID.exec(text) || DATE_TAIL.exec(text); if (!m) return null;
-    const name = m[1].replace(new RegExp(`\\s*${DATE_LABEL}\\s*[::]?$`, 'i'), '').trim(); if (!name) return null;
+    const name = stripLabel(m[1]); if (!name) return null;
     const year = m[2] && m[2].length === 3 ? +m[2] + 1911 : m[2];
     const date = bulkDate(year, m[3], m[4], today);
     return date ? { name, date } : null;
@@ -844,12 +869,15 @@
   }
   function parseBulk(text, today) {
     const unknown = new Set();
-    const parts = String(text || '').split(/[\n\r,，、;；]+/), map = new Map(), skipped = [];
+    const parts = halfWidth(text).split(/[\n\r,，、;；]+/), map = new Map(), skipped = [];
     for (let raw of parts) {
       raw = raw.replace(/^[\s\-•*·●]*\d+[.)](?!\d)\s*/, '').replace(/^[\s\-•*·●]+/, '').trim(); if (!raw) continue;
       let qty = 1, name = raw, m, given = null, forceLoc = null;
       const lm = name.match(/\s*[@＠]\s*(冷藏|冷凍|常溫|櫃子|藥箱)\s*/);
       if (lm) { forceLoc = lm[1]; name = (name.slice(0, lm.index) + ' ' + name.slice(lm.index + lm[0].length)).trim(); }
+      // 沒打 @ 但單獨隔開寫了位置(「豆腐 12/3 冷凍」):當作指定位置,否則日期會跟著黏在品名裡
+      const word = !lm && name.match(/\s+(冷藏|冷凍|常溫|櫃子|藥箱)(?=\s|$)/);
+      if (word) { forceLoc = word[1]; name = (name.slice(0, word.index) + name.slice(word.index + word[0].length)).trim(); }
       // 日期後面又寫數量(「鮮奶 12/3 x2」「鮮奶 12/3 2瓶」):先把數量拿掉,日期才在結尾
       name = normalizeCount(name);
       let counted = false;

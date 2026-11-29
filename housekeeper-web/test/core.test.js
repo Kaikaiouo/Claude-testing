@@ -1087,3 +1087,36 @@ test('reopenItem / doneMark:已處理放回清單後可原樣復原', () => {
   // 舊資料沒有處理日與結果:復原後也不憑空多出來
   assert.deepStrictEqual(HK.doneMark({ done: true }), { done: true, doneAt: null });
 });
+
+const bulkOne = line => HK.parseBulk(line, '2026-11-29').items.map(i => [i.name, i.quantity, i.location, i.expiry, i.estimated])[0];
+
+test('一次新增:全形數字、斜線、空格與日期', () => {
+  assert.deepStrictEqual(bulkOne('鮮奶 １２／３'), ['鮮奶', 1, '冷藏', '2026-12-03', false]);
+  assert.deepStrictEqual(bulkOne('鮮奶 12／3'), ['鮮奶', 1, '冷藏', '2026-12-03', false]); // 以前會變成 3 個
+  assert.deepStrictEqual(bulkOne('雞蛋　ｘ２').slice(0, 2), ['雞蛋', 2]);
+  assert.deepStrictEqual(bulkOne('雞蛋２盒').slice(0, 2), ['雞蛋', 2]);
+});
+
+test('一次新增:只有年月算到月底,無效月份列為略過', () => {
+  assert.deepStrictEqual(bulkOne('藥膏 2027年5月').filter((_, k) => k !== 2), ['藥膏', 1, '2027-05-31', false]);
+  assert.strictEqual(bulkOne('面膜 EXP 2027/05')[3], '2027-05-31');
+  assert.strictEqual(bulkOne('維他命 到期日:2028-02')[3], '2028-02-29');
+  assert.strictEqual(bulkOne('藥膏 115年12月')[3], '2026-12-31');
+  assert.strictEqual(bulkOne('鮮奶 2026/12/3')[3], '2026-12-03');
+  assert.deepStrictEqual(HK.parseBulk('鮮奶 2027/13', '2026-11-29').skipped, ['鮮奶 2027/13']);
+});
+
+test('一次新增:明天、後天、N天後;沒隔開的不當日期', () => {
+  assert.deepStrictEqual(bulkOne('鮮奶 明天 x2'), ['鮮奶', 2, '冷藏', '2026-11-30', false]);
+  assert.strictEqual(bulkOne('吐司 3天後')[3], '2026-12-02');
+  assert.strictEqual(bulkOne('鮮奶 兩天後到期')[3], '2026-12-01');
+  assert.strictEqual(bulkOne('明天見蛋糕')[0], '明天見蛋糕');
+  assert.strictEqual(bulkOne('後天')[0], '後天');
+});
+
+test('一次新增:單獨隔開的位置詞,不用 @ 也認得', () => {
+  assert.deepStrictEqual(bulkOne('豆腐 12/3 冷凍'), ['豆腐', 1, '冷凍', '2026-12-03', false]);
+  assert.deepStrictEqual(bulkOne('雞胸肉 冷凍 x2').slice(0, 3), ['雞胸肉', 2, '冷凍']);
+  assert.strictEqual(bulkOne('冷凍水餃')[0], '冷凍水餃');
+  assert.strictEqual(bulkOne('冷凍 水餃')[0], '冷凍 水餃');
+});
