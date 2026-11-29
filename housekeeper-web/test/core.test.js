@@ -1144,3 +1144,19 @@ test('CSV 匯入:全形、中文年月日、無分隔、帶時間、只有年月
   assert.deepStrictEqual(date('116年2月'), ['2027-02-28', 2]);
   for (const v of ['20261301', '2027/13', '12.03.2026']) assert.strictEqual(date(v), null, v);
 });
+
+test('stockedHits/stockedText:一次新增前提醒清單裡已經有的同名同位置物品', () => {
+  const its = [
+    { id: 'a', name: '鮮奶', location: '冷藏', expiry: '2026-12-03', done: false },
+    { id: 'b', name: '豆腐', location: '冷藏', expiry: '2026-12-01', done: true },
+    { id: 'c', name: '水餃', location: '冷凍', expiry: '2027-02-01', done: false },
+  ];
+  const { items } = HK.parseBulk('鮮奶 12/10\n鮮奶 12/20\n豆腐\n水餃 @冷藏', '2026-11-29');
+  const hits = HK.stockedHits(items, its);
+  assert.deepEqual(hits.map(i => i.id), ['a']); // 同一筆只列一次;已處理、不同位置不算
+  const text = HK.stockedText(hits, '2026-11-29');
+  assert.ok(text.includes('鮮奶(冷藏,') && text.includes('到期'));
+  assert.equal(HK.stockedText([], '2026-11-29'), '');
+  const many = ['a', 'b', 'c', 'd'].map(n => ({ id: n, name: n, location: '冷藏', expiry: '2026-12-01' }));
+  assert.ok(HK.stockedText(many, '2026-11-29').includes('等 4 項'));
+});

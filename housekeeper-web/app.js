@@ -534,6 +534,9 @@
       if (scanCtl !== ctl) return; // 表單已關閉或換了:丟掉這次結果
       const r = HK.parseScan(raw, today());
       if (!r) { msg.textContent = '沒有認出品名,請手動輸入。'; return; }
+      // 辨識結果取代整份表單:先前依品名自動帶入的開封天數與說明不再適用
+      if (autoOpen && $('fOpenDays').value === autoOpen) $('fOpenDays').value = '';
+      autoOpen = ''; $('recallMsg').hidden = true;
       $('fName').value = r.name; $('fCat').value = r.category; $('fQty').value = r.quantity; $('fLoc').value = r.location; $('fTemp').value = r.tempC;
       $('fMfg').value = r.mfg; $('fExpiry').value = r.expiry; $('fEst').checked = r.estimated; $('fCat').onchange(); autoExp = r.estimated ? r.expiry : ''; autoPlaced = false; syncOpened();
       msg.textContent = r.readDate ? '已填入,請對照包裝確認日期。' : '包裝日期看不到,到期日用類別估算,請自行確認。';
@@ -597,6 +600,7 @@
       const days = [...new Set(odd.map(i => HK.daysLeft(i.expiry, today())))].join('、');
       lines.push(`認不出類別:${odd.slice(0, 3).map(i => i.name).join('、')}${odd.length > 3 ? ` 等 ${odd.length} 項` : ''},暫估 ${days} 天,可能不準。知道日期請接在後面,例如「${odd[0].name} ${HK.shortDay(HK.addDays(today(), 7), today())}」。`);
     }
+    const have = HK.stockedText(HK.stockedHits(r.items, state.items), today()); if (have) lines.push(have);
     if (r.skipped.length) lines.push(`略過無法辨識的:${r.skipped.slice(0, 3).join('、')}${r.skipped.length > 3 ? ` 等 ${r.skipped.length} 行` : ''}`);
     $('bulkPrev').textContent = lines.join('\n'); $('bulkSave').disabled = !r.items.length;
   };
