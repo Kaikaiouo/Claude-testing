@@ -286,12 +286,19 @@
     const r = HK.addShopping(state.shopping, f.category ? f : Object.assign(HK.shopDefaults(f.name, state.items), f)); if (!r.added) return false;
     state.shopping = r.list; commit(); return r;
   }
-  function offerRestock(item) {
+  function offerRestock(item, text = HK.finishedText(item)) {
     const box = $('snack');
     const bought = HK.unfreezeItem(item); // 補貨放回原本買來時的位置
-    snack(`已處理「${item.name}」`, '加入購物清單', () => { const r = addToShopping({ name: item.name, category: item.category, location: bought.location, quantity: item.quantity }); if (r) snack(r.merged ? `購物清單裡的「${item.name}」數量增加了` : `已加入購物清單:${item.name}`); });
+    snack(text, '加入購物清單', () => { const r = addToShopping({ name: item.name, category: item.category, location: bought.location, quantity: item.quantity }); if (r) snack(r.merged ? `購物清單裡的「${item.name}」數量增加了` : `已加入購物清單:${item.name}`); });
     const u = el('button', 'ghost', '復原'); u.type = 'button';
     u.onclick = () => runSnack(() => { item.done = false; item.doneAt = null; delete item.outcome; commit(); });
+    // 過期才按「用完」但其實是在期限內吃掉的(晚點才記):一鍵改記,不用去「已處理」裡編輯
+    if (item.outcome === 'wasted') {
+      const ok = el('button', 'ghost', '不算浪費'); ok.type = 'button'; ok.title = '其實有好好用掉:改記為用完';
+      ok.onclick = () => runSnack(() => { if (!item.done) return; item.outcome = 'used'; commit(); offerRestock(item, `「${item.name}」改記為用完`); });
+      box.append(ok);
+      announce(`${text}。可按「加入購物清單」、「復原」或「不算浪費」`);
+    }
     box.append(u);
   }
   const refreshShop = () => { if (!$('shopWrap').hidden) showShop(); }; // 提示條的復原:面板已關就不要再打開
@@ -764,7 +771,7 @@
       if (up.days.some(d => d.count)) {
         body.append(el('h2', '', '未來 14 天到期'));
         const strip = el('div', 'upstrip'), um = Math.max(...up.days.map(d => d.count));
-        strip.setAttribute('role', 'img'); strip.setAttribute('aria-label', '未來 14 天每日到期數:' + up.days.filter(d => d.count).map(d => `${d.date.slice(5)} ${d.count} 項`).join('、'));
+        strip.setAttribute('role', 'group'); /* 裡面有按鈕,用 img 會讓螢幕報讀看不到它們 */ strip.setAttribute('aria-label', '未來 14 天每日到期數:' + up.days.filter(d => d.count).map(d => `${d.date.slice(5)} ${d.count} 項`).join('、'));
         up.days.forEach((d, k) => { const col = el(d.count ? 'button' : 'div', 'upcol' + (k === 0 ? ' today' : '')), b = el('i'); if (d.count) { col.type = 'button'; col.setAttribute('aria-label', `${d.date.slice(5)} 到期 ${d.count} 項,點一下只看這天`); col.onclick = () => { dayFilter = d.date; lastFocus.delete($('statWrap')); $('statWrap').hidden = true; render(); const x = byKey('bn:dayx'); if (x) x.focus(); }; } b.style.height = d.count ? Math.max(8, d.count / um * 56) + 'px' : '2px'; b.title = `${d.date.slice(5)}:${d.count} 項` + (d.names.length ? '(' + d.names.slice(0, 5).join('、') + ')' : ''); col.append(el('em', '', d.count ? String(d.count) : ''), b, el('span', '', String(+d.date.slice(8)))); strip.append(col); });
         body.append(strip);
         body.append(el('p', 'note', '數字是當天到期的件數,最左邊是今天,點一下可在清單只看那天。' + (up.overdue ? `另有 ${up.overdue} 項已過期。` : '')));

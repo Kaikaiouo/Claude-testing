@@ -153,7 +153,8 @@
   .shopadd { display:flex; gap:8px; margin-top:12px; } .shopadd input { flex:1; min-width:0; } .shopadd button { flex:none; }
 
   .sr-only { position:absolute; left:0; top:0; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
-  .snack { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(68px + env(safe-area-inset-bottom, 0px)); z-index:40; width:max-content; max-width:calc(100% - 32px); background:var(--bar); color:var(--bar-fg); border-radius:2px; border:1px solid var(--edge); padding:8px 8px 8px 14px; display:flex; align-items:center; gap:8px; font-size:.88rem; }
+  .snack { position:fixed; left:50%; transform:translateX(-50%); bottom:calc(68px + env(safe-area-inset-bottom, 0px)); z-index:40; width:max-content; max-width:calc(100% - 32px); background:var(--bar); color:var(--bar-fg); border-radius:2px; border:1px solid var(--edge); padding:8px 8px 8px 14px; display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:8px; font-size:.88rem; }
+  .snack > span { margin-right:auto; min-width:0; overflow-wrap:anywhere; }
   .snack[hidden] { display:none; }
   /* 面板開著時提示條移到畫面頂端,才不會蓋住面板下半部的按鈕(面板本身不移動) */
   body:has(.sheetwrap:not([hidden])) .snack { top:calc(8px + env(safe-area-inset-top, 0px)); bottom:auto; }

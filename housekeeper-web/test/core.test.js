@@ -1047,3 +1047,10 @@ test('newSamples:清單裡已有的範例不重複加', () => {
   assert.strictEqual(HK.newSamples(first, T).length, 0);
   assert.strictEqual(HK.newSamples(first.slice(1), T).length, 1);
 });
+
+test('finishedText:過期才按用完要講明算浪費,改記後回到一般說法', () => {
+  const it = HK.makeItem({ name: '青江菜', quantity: 1, expiry: '2026-11-20' }, '2026-11-10').item;
+  const done = HK.finishItem(it, '2026-11-27').item;
+  assert.strictEqual(HK.finishedText(done), '「青江菜」記為過期才處理');
+  assert.strictEqual(HK.finishedText({ ...done, outcome: 'used' }), '已處理「青江菜」');
+});
