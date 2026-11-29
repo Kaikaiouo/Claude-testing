@@ -538,6 +538,37 @@
     return [...map.values()];
   }
 
+  // ---- 匯入的影響與復原:先算出會新增、覆蓋哪些,復原時只動這些,匯入後的其他變更保留 ----
+  // 空值與缺欄位視為相同(舊資料沒有的欄位,匯入後會補成 null/false/空字串,不算有變)
+  const sig = o => JSON.stringify(Object.keys(o).sort().filter(k => ![null, undefined, '', false].includes(o[k])).map(k => [k, o[k]]));
+  function mergeDiff(current, incoming) {
+    const old = new Map((current || []).map(i => [i.id, i])), added = [], replaced = [];
+    let revived = 0;
+    for (const n of new Map((incoming || []).map(i => [i.id, i])).values()) {
+      const o = old.get(n.id);
+      if (!o) added.push(n);
+      else if (sig(o) !== sig(n)) { replaced.push(o); if (o.done && !n.done) revived++; }
+    }
+    // 內容相同的沿用原物件;只套用新增與有變的
+    const touched = new Set([...added, ...replaced].map(i => i.id));
+    return { list: mergeItems(current || [], (incoming || []).filter(i => touched.has(i.id))), added: added.map(i => i.id), replaced, revived };
+  }
+  function undoMerge(list, diff) {
+    const gone = new Set(diff.added);
+    return restoreItems(list.filter(i => !gone.has(i.id)), diff.replaced);
+  }
+  function restoreText(items, shop, settingsChanged, skipped = 0) {
+    const parts = [];
+    if (items.added.length) parts.push(`新增 ${items.added.length} 項`);
+    if (items.replaced.length) parts.push(`用備份覆蓋 ${items.replaced.length} 項${items.revived ? `(其中 ${items.revived} 項已處理的變回待處理)` : ''}`);
+    if (shop.added.length + shop.replaced.length) parts.push(`購物清單變更 ${shop.added.length + shop.replaced.length} 項`);
+    if (settingsChanged) parts.push('套用備份的提醒設定');
+    const bad = skipped ? `略過 ${skipped} 筆無效資料。` : '';
+    return (parts.length ? `已還原:${parts.join('、')}。` : '備份內容和目前清單相同,沒有變更。') + bad;
+  }
+  // 範例資料:清單裡同名同位置的待處理物品已經有了就不重複加
+  function newSamples(items, today) { return sampleItems(today).filter(s => !findDuplicate(items, s.name, s.location)); }
+
   // ---- 拍照辨識:組 prompt、驗證 Claude 回傳的 JSON(不信任輸入,逐欄檢查)----
   function scanPrompt(today) {
     return `你是家庭物品到期管理的助手。圖片是食品、藥品或日用品的包裝照片。請讀出資訊,只回傳一個 JSON 物件,不要其他文字:
@@ -884,7 +915,7 @@ ${lines}
     return { days, overdue, later };
   }
 
-  const api = { shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, makeShopItem, addShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
+  const api = { shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, addShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.HK = api;
 })();

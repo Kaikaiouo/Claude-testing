@@ -1014,3 +1014,36 @@ test('guessCategory:米與乾豆、火鍋料、即食品等常見詞,反例不�
   assert.deepEqual(g('香水'), ['保養品', '櫃子', null]);
   assert.deepEqual(g('貓飼料'), ['其他', '常溫', null]);
 });
+
+test('mergeDiff:匯出再匯入同一份備份不算變更;覆蓋與變回待處理有計數', () => {
+  const mk = (id, name, extra) => Object.assign(HK.makeItem({ name, category: '肉類', location: '冷藏', quantity: 1, expiry: HK.addDays(T, 2), purchase: T }, T, id).item, extra);
+  const frozen = HK.freezeItem(mk('f', '雞胸肉'), T).item;
+  const done = mk('d', '豬肉', { done: true, doneAt: 1000, outcome: 'used' });
+  const legacy = { id: 'l', name: '舊資料', category: '其他', location: '冷藏', quantity: 1, expiry: T, purchase: T, createdAt: 5, done: false };
+  const items = [frozen, done, legacy], shopping = [HK.makeShopItem({ name: '蛋' }, 's', 1)];
+  const r = HK.parseBackup(HK.exportBackup({ items, shopping, settings: {} }), T);
+  const same = HK.mergeDiff(items, r.items);
+  assert.deepEqual([same.added.length, same.replaced.length], [0, 0]);
+  assert.strictEqual(same.list[0], frozen);
+  assert.strictEqual(HK.mergeDiff(shopping, r.shopping).replaced.length, 0);
+
+  const now = [frozen, Object.assign({}, legacy, { quantity: 3 }), done];
+  const old = [mk('d', '豬肉'), legacy, mk('n', '牛肉')];
+  const d = HK.mergeDiff(now, old);
+  assert.deepEqual([d.added, d.replaced.map(i => i.id).sort(), d.revived], [['n'], ['d', 'l'], 1]);
+  // 復原只動匯入影響到的:之後新增的物品保留
+  const later = mk('z', '之後新增');
+  const back = HK.undoMerge([...d.list, later], d);
+  assert.deepEqual(back.map(i => i.id).sort(), ['d', 'f', 'l', 'z']);
+  assert.strictEqual(back.find(i => i.id === 'd'), done);
+  assert.strictEqual(back.find(i => i.id === 'l').quantity, 3);
+  assert.match(HK.restoreText(d, { added: [], replaced: [] }, false, 2), /新增 1 項、用備份覆蓋 2 項\(其中 1 項已處理的變回待處理\)。略過 2 筆/);
+  assert.match(HK.restoreText(same, same, false), /沒有變更/);
+});
+
+test('newSamples:清單裡已有的範例不重複加', () => {
+  const first = HK.newSamples([], T);
+  assert.strictEqual(first.length, HK.sampleItems(T).length);
+  assert.strictEqual(HK.newSamples(first, T).length, 0);
+  assert.strictEqual(HK.newSamples(first.slice(1), T).length, 1);
+});

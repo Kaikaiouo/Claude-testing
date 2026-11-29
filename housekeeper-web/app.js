@@ -217,9 +217,11 @@
   }
 
   function loadSample() {
-    const ids = new Set(state.items.map(i => i.id));
-    for (const i of HK.sampleItems(today())) if (!ids.has(i.id)) state.items.push(i);
-    commit();
+    const add = HK.newSamples(state.items, today());
+    if (!add.length) { snack('範例已經在清單裡了'); return; }
+    state.items.push(...add); commit();
+    const ids = new Set(add.map(i => i.id));
+    snack(`已加入 ${add.length} 項範例`, '復原', () => { state.items = state.items.filter(i => !ids.has(i.id)); commit(); }, UNDO_MS);
   }
 
 
@@ -234,6 +236,7 @@
 
   // ---------- 購物清單 ----------
   let snackTimer = null, snackFrom = null;
+  const UNDO_MS = 15000; // 整批匯入類的復原:要先看一下結果才知道要不要退,停久一點
   // 記住焦點是從哪裡移進提示條的,按完提示條上的按鈕才回得去
   $('snack').addEventListener('focusin', e => { const p = e.relatedTarget; if (!$('snack').contains(p)) snackFrom = p ? { el: p, key: p.dataset.fk } : null; });
   const listKeys = () => [...$('list').querySelectorAll('.info')].map(b => b.dataset.fk);
@@ -251,19 +254,19 @@
   // 播報給螢幕報讀:先清空再填,同樣的字連續出現兩次也會再唸
   let sayTimer = null;
   function announce(text) { const a = $('announce'); a.textContent = ''; clearTimeout(sayTimer); sayTimer = setTimeout(() => { a.textContent = text; }, 100); }
-  function snack(text, actionLabel, action) {
+  function snack(text, actionLabel, action, ms = 6000) {
     announce(actionLabel ? `${text}。可按「${actionLabel}」` : text);
     const box = $('snack'); box.textContent = ''; clearTimeout(snackTimer);
     delete box.dataset.guard; box.append(el('span', '', text));
     if (actionLabel) { const b = el('button', 'ghost', actionLabel); b.type = 'button'; b.onclick = () => runSnack(action); box.append(b); }
-    box.hidden = false; armSnack(box);
+    box.hidden = false; armSnack(box, ms);
   }
   // 游標停在提示條上或鍵盤焦點在裡面時先不收,免得「復原」在要按的時候消失(觸控裝置的 hover 會黏住,不採計)
-  function armSnack(box) {
+  function armSnack(box, ms = 6000) {
     snackTimer = setTimeout(() => {
       if (box.contains(document.activeElement) || (matchMedia('(hover:hover)').matches && box.matches(':hover'))) armSnack(box);
       else box.hidden = true;
-    }, 6000);
+    }, ms);
   }
   // 複製文字到剪貼簿;沙盒擋住時改開一個文字框讓使用者手動複製
   async function copyText(text, label) {
@@ -698,8 +701,11 @@
     if (f.size > 5e6) { msg.textContent = '檔案太大,不像是物品清單。'; return; }
     const r = HK.parseCSV(HK.decodeCSV(await f.arrayBuffer()), today(), state.items);
     if (!r.ok) { msg.textContent = r.error + '。'; return; }
-    state.items = HK.mergeItems(state.items, r.items); commit();
+    const diff = HK.mergeDiff(state.items, r.items);
     msg.textContent = `已匯入 ${r.items.length} 項物品` + (r.duplicates ? `,${r.duplicates} 項與現有清單重複而略過` : '') + (r.skipped ? `,${r.skipped} 列資料無效(需有名稱與有效到期日)` : '') + '。';
+    if (!diff.added.length) return;
+    state.items = diff.list; commit();
+    snack(`已匯入 ${diff.added.length} 項`, '復原', () => { state.items = HK.undoMerge(state.items, diff); commit(); msg.textContent = '已復原這次匯入。'; }, UNDO_MS);
   };
   $('sRestore').onclick = () => $('sFile').click();
   $('sFile').onchange = async e => {
@@ -708,8 +714,18 @@
     if (f.size > 5e6) { msg.textContent = '檔案太大,不像是備份檔。'; return; }
     const r = HK.parseBackup(await f.text(), today());
     if (!r.ok) { msg.textContent = r.error + '。'; return; }
-    state.items = HK.mergeItems(state.items, r.items); state.shopping = HK.mergeItems(state.shopping, r.shopping); state.settings = Object.assign(state.settings, r.settings); commit();
-    msg.textContent = `已還原 ${r.items.length} 項物品` + (r.skipped ? `,略過 ${r.skipped} 筆無效資料。` : '。');
+    const items = HK.mergeDiff(state.items, r.items), shop = HK.mergeDiff(state.shopping, r.shopping);
+    const before = Object.assign({}, state.settings), settingsChanged = Object.keys(r.settings).some(k => r.settings[k] !== before[k]);
+    msg.textContent = HK.restoreText(items, shop, settingsChanged, r.skipped);
+    if (!settingsChanged && ![items, shop].some(d => d.added.length || d.replaced.length)) return; // 沒變就不更新時間戳,避免蓋掉雲端
+    const showSettings = () => { $('sDays').value = state.settings.reminderDays; $('sHour').value = state.settings.reminderHour; };
+    state.items = items.list; state.shopping = shop.list; Object.assign(state.settings, r.settings);
+    showSettings(); commit(); // 面板還開著:欄位要跟上,否則按「完成」會把舊值寫回去
+    snack('已從備份還原', '復原', () => {
+      state.items = HK.undoMerge(state.items, items); state.shopping = HK.undoMerge(state.shopping, shop);
+      if (settingsChanged) { Object.assign(state.settings, before); showSettings(); }
+      commit(); msg.textContent = '已復原,回到還原備份之前的內容。';
+    }, UNDO_MS);
   };
 
   // 統計
