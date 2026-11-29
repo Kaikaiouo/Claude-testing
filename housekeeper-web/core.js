@@ -634,6 +634,10 @@
     return { item: Object.assign({}, item, { done: true, doneAt: now, outcome: wasted ? 'wasted' : 'used' }), done: true };
   }
 
+  // 已處理 → 放回待處理。doneMark 記下處理資訊,按錯還原時可原樣放回
+  function reopenItem(item) { const r = Object.assign({}, item, { done: false, doneAt: null }); delete r.outcome; return r; }
+  const doneMark = item => Object.assign({ done: true, doneAt: item.doneAt === undefined ? null : item.doneAt }, item.outcome ? { outcome: item.outcome } : {});
+
   // 按「用完」後的提示:過期的東西會自動算成浪費,要講清楚才改得回來
   const finishedText = item => (item.outcome === 'wasted' ? `「${item.name}」記為過期才處理` : `已處理「${item.name}」`);
 
@@ -707,9 +711,10 @@
     ['蔬菜', '冷藏', ['山藥'], 10],
     ['蔬菜', '冷藏', ['牛蒡', '牛番茄', '牛蕃茄', '雞腿菇']],
     // 名字裡帶著蔬菜、茶、鹽、酒、蘋果,其實是別類的東西
-    ['日用品', '櫃子', ['便當盒', '便當袋', '沙拉脫']],
+    ['日用品', '櫃子', ['便當盒', '便當袋', '沙拉脫', '菜瓜布']],
+    ['藥品', '藥箱', ['咳嗽', '止咳', '喉糖漿', '枇杷膏', '人工淚液']],
     ['調味料', '常溫', ['番茄醬', '蕃茄醬', '沙茶', '沙拉醬', '美乃滋', '料理米酒', '料理酒', '壽司醋', '涼麵醬', '滷包', '滷味包']],
-    ['飲料', '常溫', ['無酒精', '蘋果西打']],
+    ['飲料', '常溫', ['無酒精', '蘋果西打', '冬瓜茶', '冬瓜露', '蘆筍汁', '玉米茶', '玉米鬚茶']],
     ['調味料', '常溫', ['豆腐乳', '巧克力醬', '辣椒醬', '辣椒油', '辣椒粉', '椰子油', '干貝醬', '煉乳']],
     ['乳製品', '冷藏', ['巧克力牛奶', '巧克力鮮奶', '調味乳'], 7],
     ['藥品', '藥箱', ['膠原蛋白', '維生素', 'B群', '葉酸', '鈣片', '鼻噴', '紗布']],
@@ -724,7 +729,7 @@
     ['乳製品', '冷藏', ['披薩起司', '披薩乳酪']],
     ['其他', '常溫', ['漢堡麵包', '漢堡包'], 4],
     ['其他', '冷藏', ['蝦米', '蝦皮', '蘿蔔乾', '菜脯'], 90],
-    ['其他', '冷藏', ['紅豆湯', '綠豆湯'], 3],
+    ['其他', '冷藏', ['紅豆湯', '綠豆湯', '花生湯'], 3],
     ['其他', '常溫', ['麻糬'], 2],
     ['其他', '常溫', ['果凍', '飼料']],
     ['日用品', '櫃子', ['貓砂']],
@@ -740,26 +745,26 @@
     ['藥品', '藥箱', ['魚油', '葉黃素']],
     ['日用品', '櫃子', ['藥皂']],
     // 乾貨、零食、糕餅:名字裡有肉、魚、蝦、水果、奶、蛋,但不是生鮮
-    ['其他', '常溫', ['肉鬆', '魚鬆', '肉乾', '果乾', '葡萄乾', '莓乾', '蝦味先', '牛奶糖', '牛軋糖', '糖果', '巧克力', '蛋捲', '蛋白粉', '奶粉', '麵粉', '太白粉', '喉糖', '口香糖', '肉紙', '米果', '蜜餞', '話梅', '蘇打餅', '瓜子']],
+    ['其他', '常溫', ['肉鬆', '魚鬆', '肉乾', '果乾', '葡萄乾', '莓乾', '蝦味先', '牛奶糖', '牛軋糖', '糖果', '巧克力', '蛋捲', '蛋白粉', '奶粉', '麵粉', '太白粉', '喉糖', '口香糖', '肉紙', '米果', '蜜餞', '話梅', '冬瓜糖', '蘇打餅', '瓜子']],
     ['其他', '常溫', ['鳳梨酥', '太陽餅', '桃酥', '月餅', '蛋黃酥', '芋頭酥', '柿餅'], 14],
     ['其他', '冷藏', ['蛋餅', '茶葉蛋', '蘿蔔糕', '豆花', '愛玉', '仙草'], 3],
     ['調味料', '常溫', ['肉桂', '蘋果醋', '蜂蜜']],
     ['飲料', '常溫', ['果汁', '檸檬汁', '葡萄汁', '莓汁', '柳丁汁', '番茄汁', '燕麥奶', '米漿']],
     ['乳製品', '冷藏', ['養樂多', '乳酸'], 14],
     ['肉類', '冷藏', ['貢丸', '火鍋料', '甜不辣', '黑輪', '米血', '燒賣', '小籠包'], 3],
-    ['蔬菜', '冷藏', ['木耳', '蓮藕', '竹筍', '苦瓜', '秋葵', '四季豆', '毛豆']],
-    ['水果', '冷藏', ['牛油果', '酪梨', '火龍果', '雞蛋果']],
+    ['蔬菜', '冷藏', ['木耳', '蓮藕', '竹筍', '苦瓜', '秋葵', '四季豆', '毛豆', '冬瓜', '櫛瓜', '蘆筍', '茭白筍', '筊白筍', '荷蘭豆', '豌豆', '過貓', '海帶']],
+    ['水果', '冷藏', ['牛油果', '酪梨', '火龍果', '雞蛋果', '榴槤', '山竹']],
     ['調味料', '常溫', ['豬油', '牛油', '雞粉', '雞精', '花生油', '沙拉油', '魚露', '蠔油', '蝦醬', '豆瓣', '牛肉醬', '雞湯塊']],
     ['其他', '冷凍', ['水餃', '餛飩', '湯圓', '冰淇淋', '冰棒', '雪糕', '冷凍食品', '鍋貼']],
     ['蔬菜', '冷藏', ['豆腐', '豆干', '豆皮', '豆包'], 5],
     ['其他', '冷藏', ['鮮麵', '生麵', '油麵', '麵條', '餃子皮', '餛飩皮', '年糕', '粿'], 5],
     ['其他', '冷藏', ['蛋糕', '泡芙', '蛋塔'], 3],
     ['其他', '冷藏', ['蛋'], 21],
-    ['其他', '常溫', ['麵包', '吐司', '土司', '貝果', '饅頭', '包子'], 4],
+    ['其他', '常溫', ['麵包', '吐司', '土司', '貝果', '饅頭', '包子', '可頌', '司康'], 4],
     ['其他', '常溫', ['泡麵', '餅乾', '零食', '罐頭', '洋芋片', '麥片', '糙米', '白米', '米粉', '冬粉', '義大利麵', '堅果', '海苔']],
     ['藥品', '藥箱', ['藥', '感冒', '止痛', '維他命', '益生菌', '眼藥', '消炎', '貼布', '口罩']],
-    ['保養品', '櫃子', ['洗面乳', '乳液', '面膜', '精華', '防曬', '化妝水', '卸妝', '護手霜', '洗髮', '沐浴', '牙膏', '漱口水', '保濕', '口紅', '粉底', '染髮']],
-    ['日用品', '櫃子', ['衛生紙', '洗衣', '洗碗', '洗潔', '電池', '垃圾袋', '漂白', '柔軟精', '衛生棉', '尿布', '濕紙巾', '保鮮膜', '鋁箔', '洗手乳', '肥皂', '香皂', '牙刷', '刮鬍刀', '蚊香', '殺蟲', '芳香劑', '濾心', '棉花棒']],
+    ['保養品', '櫃子', ['洗面乳', '乳液', '面膜', '精華', '防曬', '化妝水', '卸妝', '護手霜', '洗髮', '沐浴', '牙膏', '漱口水', '保濕', '口紅', '粉底', '染髮', '護唇膏', '身體乳', '牙線']],
+    ['日用品', '櫃子', ['衛生紙', '洗衣', '洗碗', '洗潔', '電池', '垃圾袋', '漂白', '柔軟精', '衛生棉', '尿布', '濕紙巾', '保鮮膜', '鋁箔', '洗手乳', '肥皂', '香皂', '牙刷', '刮鬍刀', '蚊香', '殺蟲', '芳香劑', '濾心', '棉花棒', '面紙', '紙巾', '抹布']],
     // 以下為保守的冷藏天數估計(參考 USDA FoodKeeper 的一般範圍,以包裝與食材狀態為準);要放在同類別的一般列之前
     ['蔬菜', '冷藏', ['泡菜', '榨菜', '醃菜'], 30],
     ['乳製品', '冷藏', ['鮮奶油'], 10],
@@ -778,15 +783,19 @@
     ['其他', '常溫', ['麵線', '燕麥', '穀片', '薏仁']],
     ['飲料', '常溫', ['舒跑', '椰奶', '高粱', '茶', '咖啡', '汽水', '可樂', '果汁', '豆漿', '氣泡水', '礦泉水', '運動飲料', '啤酒', '酒']],
     ['調味料', '常溫', ['醬油', '醋', '鹽', '糖', '油', '醬', '胡椒', '味噌', '味醂', '麻油', '香料', '咖哩', '高湯']],
+    ['其他', '常溫', ['花生', '芝麻']],
   ];
   // 米和乾豆只認「名字結尾」:糯米腸、糯米椒、小米辣、紅豆麵包不是乾貨
   const DRY_GRAIN = /^米$|(?:紫|黑|糯|小|香|五穀|十穀|胚芽|蓬萊|越光)米$|(?<!蜜)(?:紅豆|綠豆|黃豆|黑豆|花豆)$/;
+  // 名字以「飯」結尾的是煮好的飯(咖哩飯、油飯原本因「咖哩、油」被當調味料估一年):當剩菜熟食,冷藏 3 天
+  const COOKED_RICE = /飯$/;
   function guessCategory(name) {
     const n = String(name || '').replace(/\s+/g, ''); if (!n) return null;
     if (/^冷凍|冷凍$/.test(n) && n.length > 2) { // 「冷凍雞胸肉」→ 肉類放冷凍;猜不到類別則歸其他
       const g = guessCategory(n.replace(/冷凍/g, '')); return { category: g ? g.category : '其他', location: '冷凍' };
     }
     if (DRY_GRAIN.test(n.replace(/[\d.]+(?:公斤|公克|台斤|kg|g|斤|包|袋)?$/i, ''))) return { category: '其他', location: '常溫', days: 180 };
+    if (COOKED_RICE.test(n.replace(/[\d.]+(?:公斤|公克|kg|g|包|盒|碗)?$/i, ''))) return { category: '其他', location: '冷藏', days: 3 };
     for (const [category, location, words, days] of NAME_HINTS) if (words.some(w => n.includes(w))) return days ? { category, location, days } : { category, location };
     return null;
   }
@@ -918,7 +927,7 @@ ${lines}
     return { days, overdue, later };
   }
 
-  const api = { finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, addShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
+  const api = { reopenItem, doneMark, finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, addShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.HK = api;
 })();

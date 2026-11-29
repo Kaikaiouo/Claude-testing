@@ -1054,3 +1054,36 @@ test('finishedText:過期才按用完要講明算浪費,改記後回到一般說
   assert.strictEqual(HK.finishedText(done), '「青江菜」記為過期才處理');
   assert.strictEqual(HK.finishedText({ ...done, outcome: 'used' }), '已處理「青江菜」');
 });
+
+test('guessCategory:煮好的飯當熟食,不被咖哩、油帶成調味料', () => {
+  for (const n of ['咖哩飯', '油飯', '滷肉飯', '炒飯', '白飯', '雞肉飯2盒']) assert.deepStrictEqual(HK.guessCategory(n), { category: '其他', location: '冷藏', days: 3 }, n);
+  assert.strictEqual(HK.guessCategory('飯糰').days, 1);
+  assert.strictEqual(HK.guessCategory('冷凍炒飯').location, '冷凍');
+  assert.strictEqual(HK.guessCategory('咖哩塊').category, '調味料');
+});
+
+test('guessCategory:名字帶菜、糖、花生的別類品項與常見缺詞', () => {
+  const cat = n => (HK.guessCategory(n) || {}).category;
+  assert.strictEqual(cat('菜瓜布'), '日用品');
+  for (const n of ['咳嗽糖漿', '止咳糖漿', '枇杷膏', '人工淚液']) assert.strictEqual(cat(n), '藥品', n);
+  assert.strictEqual(cat('果糖漿'), '調味料');
+  for (const n of ['花生油', '花生醬', '芝麻醬', '香油']) assert.strictEqual(cat(n), '調味料', n);
+  for (const n of ['花生', '芝麻']) assert.strictEqual(HK.guessCategory(n).location, '常溫', n);
+  assert.strictEqual(HK.guessCategory('花生湯').days, 3);
+  for (const n of ['冬瓜', '櫛瓜', '蘆筍', '茭白筍', '豌豆', '海帶']) assert.strictEqual(cat(n), '蔬菜', n);
+  for (const n of ['冬瓜茶', '蘆筍汁', '玉米鬚茶']) assert.strictEqual(cat(n), '飲料', n);
+  assert.strictEqual(HK.guessCategory('冬瓜糖').location, '常溫');
+  for (const n of ['榴槤', '山竹']) assert.strictEqual(cat(n), '水果', n);
+  for (const n of ['面紙', '廚房紙巾', '抹布']) assert.strictEqual(cat(n), '日用品', n);
+  for (const n of ['護唇膏', '身體乳', '牙線']) assert.strictEqual(cat(n), '保養品', n);
+  assert.strictEqual(HK.guessCategory('可頌').days, 4);
+});
+
+test('reopenItem / doneMark:已處理放回清單後可原樣復原', () => {
+  const done = { id: 'a', name: '鮮奶', done: true, doneAt: 123, outcome: 'wasted' };
+  const open = HK.reopenItem(done);
+  assert.deepStrictEqual(open, { id: 'a', name: '鮮奶', done: false, doneAt: null });
+  assert.deepStrictEqual(Object.assign({}, open, HK.doneMark(done)), done);
+  // 舊資料沒有處理日與結果:復原後也不憑空多出來
+  assert.deepStrictEqual(HK.doneMark({ done: true }), { done: true, doneAt: null });
+});

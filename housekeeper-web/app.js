@@ -73,6 +73,13 @@
     return b;
   }
 
+  // 「已處理」按還原:原本的處理日與用完/過期才處理會被清掉,按錯了要退得回來(再按用完會記成今天)
+  function reopen(item) {
+    const before = HK.doneMark(item);
+    replaceItem(item, HK.reopenItem(item)); commit();
+    snack(`「${item.name}」放回待處理清單`, '復原', () => { if (item.done) return; Object.assign(item, before); commit(); return `row:${item.id}:undo`; });
+  }
+
   function rowFor(item, mode) {
     const days = HK.daysLeft(item.expiry, today()), li = el('li', 'row' + (mode === 'done' ? '' : ' s-' + HK.status(days)));
     li.append(mode === 'done' ? (() => { const b = el('div', 'badge ok'); b.append(el('b', '', '✓'), el('small', '', '已處理')); return b; })() : badge(days));
@@ -87,7 +94,7 @@
     li.append(info);
     if (mode === 'done') {
       const acts = el('div', 'acts'), undo = el('button', '', '還原'), del = el('button', 'danger', '刪除');
-      undo.onclick = () => { item.done = false; item.doneAt = null; delete item.outcome; commit(); };
+      undo.onclick = () => reopen(item);
       del.onclick = () => { if (del.dataset.arm) { removeItem(item); } else { del.dataset.arm = '1'; del.textContent = '確定?'; del.setAttribute('aria-label', `確定刪除 ${item.name}?再按一次`); setTimeout(() => { del.dataset.arm = ''; del.textContent = '刪除'; del.setAttribute('aria-label', `${item.name} 刪除`); }, 2500); } };
       fkey(undo, 'undo'); fkey(del, 'del'); undo.setAttribute('aria-label', `${item.name} 還原`); del.setAttribute('aria-label', `${item.name} 刪除`); acts.append(undo, del); li.append(acts);
     } else {
