@@ -532,19 +532,20 @@
     try {
       const raw = await sampleFn.json(HK.scanPrompt(today()), { images: [f], modelTier: 'quick', signal: ctl.signal });
       if (scanCtl !== ctl) return; // 表單已關閉或換了:丟掉這次結果
-      const r = HK.parseScan(raw, today());
+      const r = HK.parseScan(raw, today(), state.items);
       if (!r) { msg.textContent = '沒有認出品名,請手動輸入。'; return; }
       // 辨識結果取代整份表單:先前依品名自動帶入的開封天數與說明不再適用
       if (autoOpen && $('fOpenDays').value === autoOpen) $('fOpenDays').value = '';
       autoOpen = ''; $('recallMsg').hidden = true;
       $('fName').value = r.name; $('fCat').value = r.category; $('fQty').value = r.quantity; $('fLoc').value = r.location; $('fTemp').value = r.tempC;
       $('fMfg').value = r.mfg; $('fExpiry').value = r.expiry; $('fEst').checked = r.estimated; $('fCat').onchange(); autoExp = r.estimated ? r.expiry : ''; autoPlaced = false; syncOpened();
-      msg.textContent = r.readDate ? '已填入,請對照包裝確認日期。' : '包裝日期看不到,到期日用類別估算,請自行確認。';
+      msg.textContent = r.readDate ? '已填入,請對照包裝確認日期。' : '包裝日期看不到,到期日是估算的,請自行確認。';
     } catch (err) { if (scanCtl === ctl) msg.textContent = ctl.signal.aborted ? SCAN_ERR.cancelled : SCAN_ERR[err && err.code] || '辨識失敗,請手動輸入。'; }
     finally { if (scanCtl === ctl) { scanCtl = null; btn.textContent = SCAN_LABEL; } }
   };
 
-  let bulkCtl = null;
+  let bulkCtl = null, scanHints = {}; // 這次面板裡拍照辨識到的類別
+  const bulkParse = () => HK.parseBulk($('bulkText').value, today(), state.items, scanHints);
   $('bulkScan').onclick = () => { if (bulkCtl) { bulkCtl.abort(); return; } $('bulkScanFile').click(); };
   $('bulkScanFile').onchange = async e => {
     const f = e.target.files[0]; e.target.value = ''; if (!f || !sampleFn) return;
@@ -552,9 +553,9 @@
     try {
       const raw = await sampleFn.json(HK.scanMultiPrompt(today(), { receipt: $('bulkReceipt').checked }), { images: [f], modelTier: 'quick', signal: ctl.signal });
       if (bulkCtl !== ctl) return;
-      const list = HK.parseScanMulti(raw, today());
+      const list = HK.parseScanMulti(raw, today(), state.items);
       if (!list.length) { msg.textContent = '沒有認出商品,請換一張或手動輸入。'; return; }
-      const cur = $('bulkText').value.trim(); $('bulkText').value = (cur ? cur + '\n' : '') + HK.scanToBulkText(list); bulkSync();
+      const cur = $('bulkText').value.trim(); $('bulkText').value = (cur ? cur + '\n' : '') + HK.scanToBulkText(list); HK.scanHints(list, scanHints); bulkSync();
       msg.textContent = `認出 ${list.length} 項,已加到上方文字框,請檢查後再加入(沒看到日期的會用品名估算)。`;
     } catch (err) { if (bulkCtl === ctl) msg.textContent = ctl.signal.aborted ? SCAN_ERR.cancelled : SCAN_ERR[err && err.code] || '辨識失敗,請手動輸入。'; }
     finally { if (bulkCtl === ctl) { bulkCtl = null; btn.textContent = BULK_LABEL; } }
@@ -589,7 +590,7 @@
   // 一次新增多項
   // 預覽逐項列出到期日,加入前就能看出日期有沒有讀對
   const bulkSync = () => {
-    const r = HK.parseBulk($('bulkText').value, today()), lines = [];
+    const r = bulkParse(), lines = [];
     if (r.items.length) {
       lines.push(`將加入 ${r.items.length} 項:`);
       for (const i of r.items.slice(0, 8)) lines.push(`${i.name}×${i.quantity}(${i.location}・${HK.shortDay(i.expiry, today())} 到期${i.estimated ? ',估算' : ''})`);
@@ -605,12 +606,12 @@
     $('bulkPrev').textContent = lines.join('\n'); $('bulkSave').disabled = !r.items.length;
   };
   $('bulkFromForm').onclick = () => { closeForm(); $('bulkOpen').onclick(); };
-  $('bulkOpen').onclick = () => { $('bulkText').value = ''; $('bulkScanMsg').textContent = ''; bulkSync(); $('bulkWrap').hidden = false; setTimeout(() => $('bulkText').focus(), 50); };
+  $('bulkOpen').onclick = () => { $('bulkText').value = ''; $('bulkScanMsg').textContent = ''; scanHints = {}; bulkSync(); $('bulkWrap').hidden = false; setTimeout(() => $('bulkText').focus(), 50); };
   $('bulkText').oninput = bulkSync;
   $('bulkCancel').onclick = closeBulk;
   onBackdrop('bulkWrap', () => dismissBulk());
   $('bulkSave').onclick = () => {
-    const r = HK.parseBulk($('bulkText').value, today()); if (!r.items.length) return;
+    const r = bulkParse(); if (!r.items.length) return;
     state.items.push(...r.items); closeBulk(); commit();
     const ids = new Set(r.items.map(i => i.id));
     const guessed = r.items.filter(i => i.estimated).length;

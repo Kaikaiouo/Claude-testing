@@ -387,7 +387,7 @@
   // 回傳新陣列;同名(忽略大小寫)且尚未買的項目合併數量(上限 99)
   function addShopping(list, f, now = Date.now()) {
     const it = makeShopItem(f, undefined, now); if (!it) return { list, added: null, merged: false };
-    const key = it.name.toLowerCase(), hit = list.find(x => !x.bought && x.name.toLowerCase() === key);
+    const k = s => s.replace(/\s+/g, '').toLowerCase(), key = k(it.name), hit = list.find(x => !x.bought && k(x.name) === key);
     if (hit) return { list: list.map(x => (x === hit ? Object.assign({}, x, { quantity: Math.min(99, x.quantity + it.quantity) }) : x)), added: hit, merged: true };
     return { list: [...list, it], added: it, merged: false };
   }
@@ -596,18 +596,20 @@
 {"name": 品名(繁體中文,最多 20 字,不含品牌廣告詞), "category": 從 ${CATEGORIES.join('、')} 擇一, "location": 建議存放位置,從 ${LOCATIONS.map(l => l.name).join('、')} 擇一, "expiry": 包裝上印的有效日期/保存期限,格式 YYYY-MM-DD,看不到就填 null, "mfg": 製造日期 YYYY-MM-DD 或 null, "quantity": 圖中同樣的商品數量(整數,預設 1)}
 今天是 ${today}。民國年請換算成西元;只有年月時取該月最後一天。看不清楚的欄位填 null,不要猜測日期。`;
   }
-  function parseScan(raw, today) {
+  // history:以前的物品。看不到日期時的估算和手動新增一致(上次保存天數 > 品名專屬天數 > 類別)
+  function parseScan(raw, today, history = []) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
     const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 40) : '';
     if (!name) return null;
     const category = CATEGORIES.includes(raw.category) ? raw.category : '其他';
     const loc = LOCATIONS.some(l => l.name === raw.location) ? raw.location : '冷藏';
     const q = Math.round(Number(raw.quantity));
-    const okDay = v => (typeof v === 'string' && parseDay(v) !== null ? v : null);
+    // 模型偶爾回 2026/12/05、115.12.5、2027-05 之類的寫法:認得出就收,不要丟掉真的日期改用估算
+    const okDay = v => { const d = typeof v === 'string' ? looseDate(v) : null; return parseDay(d) !== null ? d : null; };
     let expiry = okDay(raw.expiry), mfg = okDay(raw.mfg);
     if (mfg && expiry && mfg > expiry) mfg = null;
     let estimated = false;
-    if (!expiry) { expiry = suggestExpiry(category, loc, today).date; estimated = true; }
+    if (!expiry) { expiry = estimateExpiry(name, category, loc, today, history); estimated = true; }
     const l = LOCATIONS.find(x => x.name === loc);
     return { name, category, location: loc, quantity: q >= 1 && q <= 99 ? q : 1, expiry, mfg: mfg || '', purchase: today, estimated, readDate: !estimated, tempC: l && l.tempC !== null ? l.tempC : '' };
   }
@@ -619,12 +621,18 @@
 [{"name": 品名(繁體中文,最多 20 字), "category": 從 ${CATEGORIES.join('、')} 擇一, "location": 建議存放位置,從 ${LOCATIONS.map(l => l.name).join('、')} 擇一, "expiry": 包裝上清楚可見的有效日期 YYYY-MM-DD,看不到就填 null, "quantity": 整數,預設 1}]
 今天是 ${today}。民國年請換算成西元;不要猜測日期;同樣的商品合併成一項並填數量。${extra}`;
   }
-  function parseScanMulti(raw, today) {
+  function parseScanMulti(raw, today, history = []) {
     const arr = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.items) ? raw.items : null);
     if (!arr) return [];
     const out = [];
-    for (const x of arr.slice(0, 15)) { const r = parseScan(x, today); if (r) out.push(r); }
+    for (const x of arr.slice(0, 15)) { const r = parseScan(x, today, history); if (r) out.push(r); }
     return out;
+  }
+  // 轉成文字行後類別會不見:另外記下辨識到的類別,批次新增遇到認不出的品名時沿用
+  const nameKey = s => String(s || '').replace(/[\s\n,,、;;]+/g, '').toLowerCase();
+  function scanHints(list, hints = {}) {
+    for (const r of list || []) if (r.category !== '其他') hints[nameKey(r.name)] = r.category;
+    return hints;
   }
   function scanToBulkText(list) {
     return (list || []).map(r => [r.name.replace(/[\n,,、]/g, ' ').trim(), r.quantity > 1 ? 'x' + r.quantity : '', r.readDate ? r.expiry : '', '@' + r.location].filter(Boolean).join(' ')).join('\n');
@@ -924,7 +932,8 @@
     // 後面已經寫了 x2 之類的數量就不重複換
     return p && !/[x×*X]\s*\d/.test(p[3]) ? `${p[3]} x${cnNumber(p[1])}` : line;
   }
-  function parseBulk(text, today) {
+  // history:以前的物品,同名的沿用上次的類別、位置與保存天數;hints:拍照辨識到的類別(scanHints)
+  function parseBulk(text, today, history = [], hints = {}) {
     const unknown = new Set();
     const parts = halfWidth(text).split(/[\n\r,，、;；]+/), map = new Map(), skipped = [];
     for (let raw of parts) {
@@ -949,11 +958,12 @@
       // 同名但到期日或指定的存放位置不同,是兩批東西,分開記(併在一起會弄丟其中一個日期)
       const key = [name.replace(/\s+/g, '').toLowerCase(), given || '', forceLoc || ''].join('|'), prev = map.get(key);
       if (prev) { prev.quantity = Math.min(99, prev.quantity + qty); continue; }
-      const guessed = guessCategory(name);
+      const past = recallItem(history, name, today), hint = hints[nameKey(name)];
+      const guessed = past || guessCategory(name) || (hint ? { category: hint, location: '冷藏' } : null);
       let g = guessed || { category: '其他', location: '冷藏' };
       if (forceLoc && forceLoc !== g.location) g = { category: g.category, location: forceLoc };
       const loc = LOCATIONS.find(l => l.name === g.location);
-      const exp = given || (g.days ? addDays(today, g.days) : suggestExpiry(g.category, g.location, today).date);
+      const exp = given || estimateExpiry(name, g.category, g.location, today, history);
       const r = makeItem({ name, category: g.category, location: g.location, quantity: qty, purchase: today, expiry: exp, estimated: !given, tempC: loc && loc.tempC !== null ? loc.tempC : '' }, today);
       if (r.item) { map.set(key, r.item); if (!guessed && !given) unknown.add(r.item.id); } else skipped.push(raw);
       if (map.size >= 50) break;
@@ -1012,7 +1022,7 @@ ${lines}
     return { days, overdue, later };
   }
 
-  const api = { stockedHits, stockedText, reopenItem, doneMark, finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, parseShopInput, addShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
+  const api = { stockedHits, stockedText, reopenItem, doneMark, finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, parseShopInput, addShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanHints, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.HK = api;
 })();

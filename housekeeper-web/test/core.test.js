@@ -1222,3 +1222,43 @@ test('常見菜名與食材:葉菜、熟菜湯品、乾貨、醬料不再誤判'
   assert.strictEqual(H.canFreeze({ name: '生魚片', category: '肉類', location: '冷藏' }), false);
   assert.strictEqual(H.canFreeze({ name: '鮭魚', category: '肉類', location: '冷藏' }), true);
 });
+
+test('parseScan:看不到日期時用品名天數與上次保存天數,並認得斜線與年月日期', () => {
+  const T = '2026-11-30';
+  const scan = (o, h) => HK.parseScan(o, T, h);
+  assert.equal(scan({ name: '吐司', category: '其他', location: '常溫', expiry: null }).expiry, '2026-12-04');
+  assert.equal(scan({ name: '雞蛋', category: '其他', location: '冷藏', expiry: null }).expiry, '2026-12-21');
+  const past = [HK.makeItem({ name: '鮮奶', category: '乳製品', location: '冷藏', quantity: 1, purchase: '2026-11-01', expiry: '2026-11-15' }, T).item];
+  assert.equal(scan({ name: '鮮奶', category: '乳製品', location: '冷藏', expiry: null }, past).expiry, '2026-12-14');
+  const d = scan({ name: '醬油', category: '調味料', location: '常溫', expiry: '2027/05/03', mfg: '115.05.03' });
+  assert.equal(d.expiry, '2027-05-03'); assert.equal(d.mfg, '2026-05-03'); assert.equal(d.estimated, false);
+  assert.equal(scan({ name: '藥膏', category: '藥品', location: '藥箱', expiry: '2027-05' }).expiry, '2027-05-31');
+  assert.equal(scan({ name: '醬油', expiry: '看不清楚' }).estimated, true);
+});
+
+test('parseBulk:沿用以前同名物品的類別、位置與保存天數', () => {
+  const T = '2026-11-30';
+  const past = [HK.makeItem({ name: '阿嬤滷味', category: '肉類', location: '冷凍', quantity: 1, purchase: '2026-10-01', expiry: '2026-10-21' }, T).item];
+  const r = HK.parseBulk('阿嬤滷味', T, past), i = r.items[0];
+  assert.deepEqual([i.category, i.location, i.expiry, i.estimated, i.tempC], ['肉類', '冷凍', '2026-12-20', true, -18]);
+  assert.equal(r.unknown.size, 0);
+  // 指定了日期或位置時以這次寫的為準
+  assert.equal(HK.parseBulk('阿嬤滷味 12/3', T, past).items[0].expiry, '2026-12-03');
+  assert.equal(HK.parseBulk('阿嬤滷味 @冷藏', T, past).items[0].expiry, '2026-12-03');
+});
+
+test('scanHints:辨識到的類別在批次新增沿用,品名認得出時仍以品名為準', () => {
+  const T = '2026-11-30';
+  const list = HK.parseScanMulti([{ name: '神秘 好物', category: '保養品', location: '櫃子' }, { name: '鮮奶', category: '飲料', location: '冷藏' }, { name: '某某', category: '其他' }], T);
+  const hints = HK.scanHints(list);
+  const r = HK.parseBulk(HK.scanToBulkText(list), T, [], hints);
+  assert.deepEqual(r.items.map(i => i.category), ['保養品', '乳製品', '其他']);
+  assert.equal(r.items[0].expiry, HK.suggestExpiry('保養品', '櫃子', T).date);
+  assert.deepEqual([...r.unknown], [r.items[2].id]);
+});
+
+test('addShopping:只差空格的同名項目合併', () => {
+  const a = HK.addShopping([], { name: '鮮奶' }).list;
+  const b = HK.addShopping(a, { name: '鮮 奶', quantity: 2 });
+  assert.equal(b.list.length, 1); assert.equal(b.list[0].quantity, 3);
+});
