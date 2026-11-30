@@ -615,7 +615,18 @@
     const ids = new Set(r.items.map(i => i.id));
     const guessed = r.items.filter(i => i.estimated).length;
     snack(`已加入 ${r.items.length} 項${guessed ? `(${guessed === r.items.length ? '' : `其中 ${guessed} 項`}到期日為估算)` : ''}`, '復原', () => { state.items = state.items.filter(i => !ids.has(i.id)); commit(); });
+    noteHiddenBulk(r.items);
   };
+  // 一次新增的物品有被目前的搜尋或篩選擋住的:在同一個提示條補上件數與「顯示」(「復原」照舊)
+  function noteHiddenBulk(added) {
+    const hidden = added.length - HK.filterItems(added, currentFilters()).length;
+    if (!hidden) return;
+    const box = $('snack'), show = el('button', 'ghost', '顯示'); show.type = 'button';
+    show.onclick = () => runSnack(() => { clearFilters(); const key = `row:${added[0].id}:info`, row = byKey(key); if (row) row.scrollIntoView({ block: 'center' }); return key; });
+    box.querySelector('span').textContent += (hidden === added.length ? ',目前的篩選看不到它們' : `,目前的篩選看不到其中 ${hidden} 項`);
+    box.append(show);
+    announce(`${box.querySelector('span').textContent}。可按「復原」或「顯示」`);
+  }
   const closeForm = () => { dropGuard(); stopScan(); $('formWrap').hidden = true; editing = null; shopFrom = null; };
   $('fab').onclick = () => openForm(null);
   $('addWide').onclick = () => openForm(null);

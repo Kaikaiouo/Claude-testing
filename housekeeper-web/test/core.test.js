@@ -1160,3 +1160,38 @@ test('stockedHits/stockedText:一次新增前提醒清單裡已經有的同名�
   const many = ['a', 'b', 'c', 'd'].map(n => ({ id: n, name: n, location: '冷藏', expiry: '2026-12-01' }));
   assert.ok(HK.stockedText(many, '2026-11-29').includes('等 4 項'));
 });
+
+test('guessCategory:熟食、果醬、茶飲不因名字裡的食材估太久或分錯', () => {
+  const g = n => { const r = HK.guessCategory(n); return r && [r.category, r.location, r.days]; };
+  for (const n of ['滷蛋', '溫泉蛋', '溏心蛋', '肉粽', '粽子']) assert.deepEqual(g(n), ['其他', '冷藏', 3], n);
+  for (const n of ['滷肉', '控肉', '蒜泥白肉']) assert.deepEqual(g(n), ['肉類', '冷藏', 3], n);
+  assert.deepEqual(g('地瓜球'), ['其他', '冷藏', 1]);
+  for (const n of ['草莓果醬', '藍莓醬', '味精']) assert.equal(g(n)[0], '調味料', n);
+  assert.equal(g('薑茶')[0], '飲料');
+  assert.deepEqual(g('玉米脆片'), ['其他', '常溫', undefined]);
+  for (const n of ['葡萄柚', '龍眼']) assert.equal(g(n)[0], '水果', n);
+  assert.equal(g('彩椒')[0], '蔬菜');
+  for (const n of ['濾芯', '隱形眼鏡']) assert.equal(g(n)[0], '日用品', n);
+  assert.equal(g('隱形眼鏡藥水')[0], '藥品');
+  // 反例:原本的分類不受影響
+  assert.deepEqual(g('雞蛋'), ['其他', '冷藏', 21]);
+  assert.deepEqual(g('皮蛋'), ['其他', '冷藏', 21]);
+  assert.deepEqual(g('地瓜'), ['蔬菜', '冷藏', 10]);
+  assert.deepEqual(g('玉米'), ['蔬菜', '冷藏', 10]);
+  assert.deepEqual(g('草莓'), ['水果', '冷藏', 5]);
+  assert.deepEqual(g('薑母鴨'), ['肉類', '冷藏', 3]);
+});
+
+test('filterItems:多個詞要全部符合,也能用位置找', () => {
+  const its = [
+    { name: '雞胸肉', category: '肉類', location: '冷凍', notes: '' },
+    { name: '雞蛋', category: '其他', location: '冷藏', notes: '好市多' },
+    { name: 'Kirkland 堅果', category: '其他', location: '常溫' },
+  ];
+  const f = query => HK.filterItems(its, { query }).map(i => i.name);
+  assert.deepEqual(f('冷凍 雞'), ['雞胸肉']);
+  assert.deepEqual(f('  雞　好市多 '), ['雞蛋']); // 全形空格也算分隔
+  assert.deepEqual(f('常溫'), ['Kirkland 堅果']);
+  assert.deepEqual(f('kirkland 堅果'), ['Kirkland 堅果']);
+  assert.equal(f('   ').length, 3);
+});
