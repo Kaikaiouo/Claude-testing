@@ -361,6 +361,14 @@
   $('btnShop').onclick = () => { $('snack').hidden = true; showShop(); };
   $('shopClose').onclick = () => { $('shopWrap').hidden = true; };
   onBackdrop('shopWrap', () => { $('shopWrap').hidden = true; });
+  // 貼上多行清單(例如家人傳來的購物清單):單行輸入框會把換行吃掉,改成頓號分隔再貼入
+  $('shopName').onpaste = e => {
+    const text = e.clipboardData ? e.clipboardData.getData('text') : '';
+    if (!/[\r\n]/.test(text)) return;
+    const line = HK.pasteToLine(text); e.preventDefault(); if (!line) return;
+    const inp = e.target;
+    inp.setRangeText(line, inp.selectionStart, inp.selectionEnd, 'end');
+  };
   $('shopAdd').onsubmit = e => {
     e.preventDefault(); const inp = $('shopName'), list = HK.parseShopInput(inp.value); if (!list.length) { inp.focus(); return; }
     for (const x of list) addToShopping(x);

@@ -1329,3 +1329,26 @@ test('pendingOnList:只看待買的同名項目', () => {
   assert.ok(!HK.pendingOnList(list, '雞蛋'));
   assert.ok(!HK.pendingOnList(list, ''));
 });
+
+test('分享出去的購物清單貼回來只留品名與數量', () => {
+  const shared = HK.shoppingText([{ name: '鮮奶', quantity: 2, category: '乳製品' }, { name: '衛生紙', quantity: 1, category: '日用品' }]);
+  const want = [['鮮奶', 2], ['衛生紙', 1]];
+  assert.deepStrictEqual(HK.parseShopInput(shared).map(x => [x.name, x.quantity]), want);
+  assert.deepStrictEqual(HK.parseShopInput(HK.pasteToLine(shared)).map(x => [x.name, x.quantity]), want);
+  assert.deepStrictEqual(HK.parseBulk(shared, '2026-12-01').items.map(i => [i.name, i.quantity]), want);
+});
+
+test('清單符號與價格不會混進品名或數量', () => {
+  const names = t => HK.parseBulk(t, '2026-12-01').items.map(i => [i.name, i.quantity]);
+  assert.deepStrictEqual(names('- [ ] 鮮奶\n- [x] 雞蛋\n☑ 吐司\n・豆腐'), [['鮮奶', 1], ['雞蛋', 1], ['吐司', 1], ['豆腐', 1]]);
+  assert.deepStrictEqual(names('鮮奶 $85\n豆腐 2盒 $30\n吐司 45元\n牛肉 NT$1,280\n雞蛋 ＄65'), [['鮮奶', 1], ['豆腐', 2], ['吐司', 1], ['牛肉', 1], ['雞蛋', 1]]);
+  assert.deepStrictEqual(HK.parseShopInput('1. 鮮奶\n2、雞蛋 85元').map(x => x.name), ['鮮奶', '雞蛋']);
+  // 手打的類別名與一般品名不受影響
+  assert.deepStrictEqual(HK.parseShopInput('飲料\n2.5L鮮奶\n10元硬幣').map(x => x.name), ['飲料', '2.5L鮮奶', '10元硬幣']);
+});
+
+test('寵物食品與嬰兒奶品不列入想菜色', () => {
+  const mk = name => ({ id: name, name, category: '其他', location: '冷藏', expiry: '2026-12-02', quantity: 1 });
+  const out = HK.recipeCandidates(['貓罐頭', '狗糧', '寵物鮮食', '貓肉泥', '母乳', '配方奶', '寶寶副食品', '熱狗罐頭', '熊貓餅乾', '雞蛋'].map(mk), '2026-12-01').map(c => c.name);
+  assert.deepStrictEqual(out, ['熱狗罐頭', '熊貓餅乾', '雞蛋']);
+});

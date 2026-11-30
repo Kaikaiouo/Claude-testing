@@ -368,11 +368,27 @@
       location: LOCATIONS.some(l => l.name === f.location) ? f.location : '冷藏',
       quantity: qty >= 1 && qty <= 99 ? qty : 1, bought: !!f.bought, addedAt: Number.isFinite(f.addedAt) ? f.addedAt : now };
   }
+  // 貼上來的清單:去掉自己分享出去的標題與類別行、勾選框與項目符號、價格,只留品名那部分
+  const PRICE = /(?:NT)?[$＄]\s?\d+(?:,\d{3})*(?:\.\d+)?|[ \t]+\d{1,5}[ \t]*元(?=[ \t]*(?:[,，、;；\r\n]|$))/g;
+  const LIST_MARK = /^\s*(?:(?:[-*•・]\s*)?(?:\[[ xX✓✔]?\]|[□▢☐☑☒✅✓✔]️?)|・)\s*/;
+  const LIST_TITLE = /^\s*【[^】]*清單】\s*$/;
+  function listLines(text) {
+    const lines = String(text || '').split(/\r\n|\r|\n/);
+    // 類別行只在看得出是分享出去的清單時才略過,手打的「飲料」仍算一項
+    const shared = lines.some(l => /^\s*(?:【購物清單】|□)/.test(l));
+    return lines.filter(l => !LIST_TITLE.test(l) && !(shared && CATEGORIES.includes(l.trim())))
+      .map(l => l.replace(LIST_MARK, '').replace(PRICE, ''));
+  }
+  // 單行輸入框貼多行文字時瀏覽器會把換行吃掉、黏成一串:先整理成用頓號分隔的一行
+  function pasteToLine(text) {
+    return listLines(text).map(l => l.replace(/^\s*(?:\d{1,2}[、．）]|\d{1,2}[.)](?=\s))(?!\d)/, '').trim()).filter(Boolean).join('、');
+  }
+
   // 購物清單輸入框:一次可打多樣(頓號、逗號分隔),數量寫法與批次輸入相同。
   // 認不準的整段當品名、數量 1,不丟掉使用者打的字
   function parseShopInput(text) {
     const out = [];
-    for (let raw of String(text || '').split(/[\n\r,\uff0c、;\uff1b]+/)) {
+    for (let raw of pasteToLine(text).split(/[,\uff0c\u3001;\uff1b]+/)) {
       raw = raw.trim(); if (!raw) continue;
       const line = normalizeCount(halfWidth(raw).trim());
       const m = /^(.*?)\s*[x×*X]\s*(\d{1,4})\s*[^\s\d]{0,2}$/.exec(line)
@@ -973,7 +989,7 @@
   // history:以前的物品,同名的沿用上次的類別、位置與保存天數;hints:拍照辨識到的類別(scanHints)
   function parseBulk(text, today, history = [], hints = {}) {
     const unknown = new Set();
-    const parts = halfWidth(text).replace(/^[ \t]*\d{1,2}[、）．](?!\d)/gm, '').split(/[\n\r,，、;；]+/), map = new Map(), skipped = [];
+    const parts = listLines(halfWidth(text)).join('\n').replace(/^[ \t]*\d{1,2}[、）．](?!\d)/gm, '').split(/[\n\r,，、;；]+/), map = new Map(), skipped = [];
     for (let raw of parts) {
       raw = raw.replace(/^[\s\-•*·●]*\d+[.)](?!\d)\s*/, '').replace(/^[\s\-•*·●]+/, '').trim(); if (!raw) continue;
       let qty = 1, name = raw, m, given = null, forceLoc = null;
@@ -1012,9 +1028,11 @@
 
   // ---- 快到期食材想菜色(需 sample 能力;只送品名與剩餘天數,不送其他資料) ----
   const FOOD_CATS = ['蔬菜', '水果', '肉類', '乳製品', '其他'];
+  // 寵物食品、嬰兒奶品與副食品不拿來幫全家想菜色(熱狗、熊貓造型等不受影響)
+  const NOT_COOKABLE = /飼料|寵物|化毛|潔牙骨|(?<!熱)狗(?:罐|糧|食|零食|肉乾|肉泥|鮮食)|(?<!熊)貓(?:罐|糧|食|零食|肉泥|鮮食|條|草)|母乳|配方奶|奶粉|副食品/;
   function recipeCandidates(items, today, within = 3, max = 8) {
     const seen = new Set(), out = [];
-    for (const i of items.filter(x => !x.done && FOOD_CATS.includes(x.category) && x.location !== '藥箱' && x.location !== '櫃子')
+    for (const i of items.filter(x => !x.done && FOOD_CATS.includes(x.category) && x.location !== '藥箱' && x.location !== '櫃子' && !NOT_COOKABLE.test(x.name))
       .map(x => ({ x, d: daysLeft(x.expiry, today) })).filter(o => o.d >= 0 && o.d <= within).sort((a, b) => a.d - b.d)) {
       const k = String(i.x.name).trim().toLowerCase(); if (!k || seen.has(k)) continue; seen.add(k);
       out.push({ name: String(i.x.name).trim().slice(0, 20), daysLeft: i.d, location: i.x.location });
@@ -1060,7 +1078,7 @@ ${lines}
     return { days, overdue, later };
   }
 
-  const api = { weekdayName, pendingOnList, stockedHits, stockedText, reopenItem, doneMark, finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, parseShopInput, addShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanHints, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
+  const api = { pasteToLine, weekdayName, pendingOnList, stockedHits, stockedText, reopenItem, doneMark, finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, parseShopInput, addShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanHints, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.HK = api;
 })();
