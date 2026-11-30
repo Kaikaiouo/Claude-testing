@@ -372,7 +372,7 @@
   // 認不準的整段當品名、數量 1,不丟掉使用者打的字
   function parseShopInput(text) {
     const out = [];
-    for (let raw of String(text || '').split(/[\n\r,,、;;]+/)) {
+    for (let raw of String(text || '').split(/[\n\r,\uff0c、;\uff1b]+/)) {
       raw = raw.trim(); if (!raw) continue;
       const line = normalizeCount(halfWidth(raw).trim());
       const m = /^(.*?)\s*[x×*X]\s*(\d{1,4})\s*[^\s\d]{0,2}$/.exec(line)
@@ -629,13 +629,13 @@
     return out;
   }
   // 轉成文字行後類別會不見:另外記下辨識到的類別,批次新增遇到認不出的品名時沿用
-  const nameKey = s => String(s || '').replace(/[\s\n,,、;;]+/g, '').toLowerCase();
+  const nameKey = s => String(s || '').replace(/[\s\n,\uff0c、;\uff1b]+/g, '').toLowerCase();
   function scanHints(list, hints = {}) {
     for (const r of list || []) if (r.category !== '其他') hints[nameKey(r.name)] = r.category;
     return hints;
   }
   function scanToBulkText(list) {
-    return (list || []).map(r => [r.name.replace(/[\n,,、]/g, ' ').trim(), r.quantity > 1 ? 'x' + r.quantity : '', r.readDate ? r.expiry : '', '@' + r.location].filter(Boolean).join(' ')).join('\n');
+    return (list || []).map(r => [r.name.replace(/[\n,，、;；]/g, ' ').trim(), r.quantity > 1 ? 'x' + r.quantity : '', r.readDate ? r.expiry : '', '@' + r.location].filter(Boolean).join(' ')).join('\n');
   }
 
   // 新增時偵測重複:同名(忽略空白與大小寫)、未處理、同位置的物品
@@ -730,6 +730,11 @@
     const pending = new Set((shopping || []).filter(x => !x.bought).map(x => k(x.name)));
     const stocked = new Set((items || []).filter(i => !i.doneAt && !i.done).map(i => k(i.name)));
     return frequentNames(items, 50).filter(n => !pending.has(k(n)) && !stocked.has(k(n))).slice(0, limit);
+  }
+  // 購物清單裡是否已有同名的待買項目(忽略空白與大小寫,與 addShopping 合併規則相同)
+  function pendingOnList(shopping, name) {
+    const k = s => String(s || '').replace(/\s+/g, '').toLowerCase(), n = k(name);
+    return !!n && (shopping || []).some(x => !x.bought && k(x.name) === n);
   }
   // 依過去同名物品預填:類別、位置、溫度、開封天數,以及「上次從購買到期的天數」套到今天(標為估算)
   function recallItem(items, name, today, shopping = []) {
@@ -886,13 +891,23 @@
   }
   // 從行尾取出到期日:「12/3」「12月3號」「115/12/3」(民國)「20261203」,前面可有「有效期限:」,外面可有括號
   const DATE_LABEL = '(?:有效期限|有效日期|保存期限|賞味期限|到期日|效期|期限|到期|exp(?:iry)?\\.?)';
-  const DATE_TAIL = new RegExp(`^(.*?)\\s*[((【]?\\s*(?:${DATE_LABEL}\\s*[::]?\\s*)?(?:(?:民國)?\\s*(?<!\\d)(\\d{4}|1\\d{2})[-/.年])?(?<!\\d)(\\d{1,2})[-/.月](\\d{1,2})[日號]?\\s*(?:前|止|到期)?\\s*[))】]?$`, 'i');
-  const DATE_SOLID = new RegExp(`^(.*?)(?:\\s+|${DATE_LABEL}\\s*[::]?\\s*)(20\\d{2})(\\d{2})(\\d{2})$`, 'i');
+  const DATE_TAIL = new RegExp(`^(.*?)\\s*[(\\uff08【]?\\s*(?:${DATE_LABEL}\\s*[:\\uff1a]?\\s*)?(?:(?:民國)?\\s*(?<!\\d)(\\d{4}|1\\d{2})[-/.年])?(?<!\\d)(\\d{1,2})[-/.月](\\d{1,2})[日號]?\\s*(?:前|止|到期)?\\s*[)\\uff09】]?$`, 'i');
+  const DATE_SOLID = new RegExp(`^(.*?)(?:\\s+|${DATE_LABEL}\\s*[:\\uff1a]?\\s*)(20\\d{2})(\\d{2})(\\d{2})$`, 'i');
   // 只標年月(藥品、保養品常見):「2027/05」「2027年5月」「115年5月」,與拍照辨識相同,取該月最後一天
-  const DATE_MONTH = new RegExp(`^(.*?)(?:\\s+|${DATE_LABEL}\\s*[::]?\\s*)(?:(?:民國)?(1\\d{2})年(\\d{1,2})月|(20\\d{2})[-/.年](\\d{1,2})月?)\\s*(?:到期)?$`, 'i');
+  const DATE_MONTH = new RegExp(`^(.*?)(?:\\s+|${DATE_LABEL}\\s*[:\\uff1a]?\\s*)(?:(?:民國)?(1\\d{2})年(\\d{1,2})月|(20\\d{2})[-/.年](\\d{1,2})月?)\\s*(?:到期)?$`, 'i');
   // 口語日期:一定要跟品名隔開(空格或「到期日:」之類的標籤),免得切到品名
-  const DATE_REL = new RegExp(`^(.*?)(?:\\s+|${DATE_LABEL}\\s*[::]?\\s*)(今天|明天|大後天|後天|(\\d{1,3}|[一二兩三四五六七八九十]{1,3})天後)\\s*(?:到期)?$`, 'i');
-  const stripLabel = s => s.replace(new RegExp(`\\s*${DATE_LABEL}\\s*[::]?$`, 'i'), '').trim();
+  const DATE_REL = new RegExp(`^(.*?)(?:\\s+|${DATE_LABEL}\\s*[:\\uff1a]?\\s*)(今天|明天|大後天|後天|(\\d{1,3}|[一二兩三四五六七八九十]{1,3})天後)\\s*(?:到期)?$`, 'i');
+  // 星期寫法,同樣要和品名隔開:「週五」=今天起最近的週五;「這週五」=本週(週一起算,可能已過);「下週五」=下一週;「週末」取週六
+  const DATE_WEEK = new RegExp(`^(.*?)(?:\\s+|${DATE_LABEL}\\s*[:\\uff1a]?\\s*)(這|本|下)?(?:個)?(?:(?:週|周|星期|禮拜)([一二三四五六日天])|(週末|周末))\\s*(?:到期)?$`, 'i');
+  const weekIndex = day => (new Date(parseDay(day)).getUTCDay() + 6) % 7; // 週一=0 … 週日=6
+  const weekdayName = day => (parseDay(day) === null ? '' : '一二三四五六日'[weekIndex(day)]);
+  function weekDate(prefix, ch, today) {
+    const now = weekIndex(today), to = ch ? '一二三四五六日'.indexOf(ch === '天' ? '日' : ch) : 5;
+    if (prefix === '下') return addDays(today, 7 - now + to);
+    if (!ch) return addDays(today, Math.max(0, to - now)); // 週日打「週末」就是今天
+    return addDays(today, prefix ? to - now : (to - now + 7) % 7);
+  }
+  const stripLabel = s => s.replace(new RegExp(`\\s*${DATE_LABEL}\\s*[:\\uff1a]?$`, 'i'), '').trim();
   function monthEnd(y, mo) {
     if (!(mo >= 1 && mo <= 12)) return null;
     return `${y}-${pad(mo)}-${pad(new Date(Date.UTC(y, mo, 0)).getUTCDate())}`;
@@ -908,6 +923,11 @@
       const name = stripLabel(rel[1]), fixed = { 今天: 0, 明天: 1, 後天: 2, 大後天: 3 }[rel[2]];
       const days = fixed !== undefined ? fixed : cnNumber(rel[3]);
       return name && days >= 0 && days <= 999 && parseDay(today) !== null ? { name, date: addDays(today, days) } : null;
+    }
+    const wk = DATE_WEEK.exec(text);
+    if (wk) {
+      const name = stripLabel(wk[1]);
+      return name && parseDay(today) !== null ? { name, date: weekDate(wk[2], wk[3], today) } : null;
     }
     const mm = DATE_MONTH.exec(text);
     if (mm) {
@@ -953,7 +973,7 @@
   // history:以前的物品,同名的沿用上次的類別、位置與保存天數;hints:拍照辨識到的類別(scanHints)
   function parseBulk(text, today, history = [], hints = {}) {
     const unknown = new Set();
-    const parts = halfWidth(text).split(/[\n\r,，、;；]+/), map = new Map(), skipped = [];
+    const parts = halfWidth(text).replace(/^[ \t]*\d{1,2}[、）．](?!\d)/gm, '').split(/[\n\r,，、;；]+/), map = new Map(), skipped = [];
     for (let raw of parts) {
       raw = raw.replace(/^[\s\-•*·●]*\d+[.)](?!\d)\s*/, '').replace(/^[\s\-•*·●]+/, '').trim(); if (!raw) continue;
       let qty = 1, name = raw, m, given = null, forceLoc = null;
@@ -1040,7 +1060,7 @@ ${lines}
     return { days, overdue, later };
   }
 
-  const api = { stockedHits, stockedText, reopenItem, doneMark, finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, parseShopInput, addShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanHints, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
+  const api = { weekdayName, pendingOnList, stockedHits, stockedText, reopenItem, doneMark, finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, parseShopInput, addShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanHints, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.HK = api;
 })();

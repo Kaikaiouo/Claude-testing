@@ -1288,3 +1288,44 @@ test('guessCategory:燈泡、防蚊液與常見糕餅', () => {
   assert.equal(HK.guessCategory('仙貝').location, '常溫');
   assert.equal(HK.guessCategory('韭菜腸粉').days, 3);
 });
+
+test('全形標點:中文輸入法的逗號、分號、冒號、括號、清單編號都認得', () => {
+  const one = t => { const i = HK.parseBulk(t, '2026-11-30').items[0]; return [i.name, i.expiry, i.estimated]; };
+  assert.deepStrictEqual(one('牛奶 到期日：12/3'), ['牛奶', '2026-12-03', false]);
+  assert.deepStrictEqual(one('牛奶（12/3）'), ['牛奶', '2026-12-03', false]);
+  assert.deepStrictEqual(one('牛奶 到期：20261203'), ['牛奶', '2026-12-03', false]);
+  assert.deepStrictEqual(one('藥水 效期：2027/05'), ['藥水', '2027-05-31', false]);
+  assert.deepStrictEqual(HK.parseShopInput('雞蛋，鮮奶；豆腐').map(x => x.name), ['雞蛋', '鮮奶', '豆腐']);
+  assert.deepStrictEqual(HK.parseBulk('1）鮮奶\n2、雞蛋\n3．豆腐', '2026-11-30').items.map(i => [i.name, i.quantity]), [['鮮奶', 1], ['雞蛋', 1], ['豆腐', 1]]);
+  assert.strictEqual(one('鮮奶（低脂）')[0], '鮮奶（低脂）');
+});
+
+test('parseBulk:星期寫法的到期日', () => {
+  const mon = '2026-11-30', fri = '2026-12-04', sun = '2026-12-06';
+  const exp = (t, today) => { const i = HK.parseBulk(t, today).items[0]; return i.estimated ? null : `${i.name} ${i.expiry}`; };
+  assert.strictEqual(exp('牛奶 週五', mon), '牛奶 2026-12-04');
+  assert.strictEqual(exp('牛奶 星期天', mon), '牛奶 2026-12-06');
+  assert.strictEqual(exp('牛奶 週五', fri), '牛奶 2026-12-04');
+  assert.strictEqual(exp('牛奶 週三', fri), '牛奶 2026-12-09');
+  assert.strictEqual(exp('牛奶 這週三', fri), '牛奶 2026-12-02');
+  assert.strictEqual(exp('牛奶 下週三', mon), '牛奶 2026-12-09');
+  assert.strictEqual(exp('牛奶 下個禮拜一', sun), '牛奶 2026-12-07');
+  assert.strictEqual(exp('牛奶 週末', mon), '牛奶 2026-12-05');
+  assert.strictEqual(exp('牛奶 這週末', sun), '牛奶 2026-12-06');
+  assert.strictEqual(exp('牛奶 下週末', mon), '牛奶 2026-12-12');
+  assert.strictEqual(exp('牛奶 到期日：週五到期', mon), '牛奶 2026-12-04');
+  assert.strictEqual(exp('雞蛋兩盒 週五 冷藏', mon), '雞蛋 2026-12-04');
+  assert.strictEqual(HK.parseBulk('鮮奶 週五 x2', mon).items[0].quantity, 2);
+  assert.strictEqual(exp('週末', mon), null);       // 沒有品名:不當日期
+  assert.strictEqual(exp('牛奶週五', mon), null);   // 沒隔開:不切品名
+  assert.strictEqual(exp('牛奶 下週', mon), null);  // 沒講哪一天
+  assert.strictEqual(HK.weekdayName(fri), '五');
+  assert.strictEqual(HK.weekdayName(sun), '日');
+});
+
+test('pendingOnList:只看待買的同名項目', () => {
+  const list = [{ name: '低脂 鮮奶', bought: false }, { name: '雞蛋', bought: true }];
+  assert.ok(HK.pendingOnList(list, '低脂鮮奶'));
+  assert.ok(!HK.pendingOnList(list, '雞蛋'));
+  assert.ok(!HK.pendingOnList(list, ''));
+});

@@ -425,7 +425,7 @@
     $('recallMsg').hidden = !(pre && pre.rough); $('recallMsg').textContent = pre && pre.rough ? `認不出「${pre.name}」的類別,到期日是暫估 ${HK.daysLeft(pre.expiry, today())} 天,請對照包裝修改` : ''; const dl = $('nameList'); dl.textContent = ''; for (const n of HK.knownNames(state.items, 50, state.shopping)) dl.append(new Option(n, n));
     const fq = $('freqNames'); fq.textContent = ''; const fn = item ? [] : HK.frequentNames(state.items);
     for (const n of fn) { const b = el('button', '', n); b.type = 'button'; b.onclick = () => { $('fName').value = n; $('fName').dispatchEvent(new Event('change')); }; fq.append(b); } fq.hidden = !fn.length;
-    $('fCat').onchange(); syncOpened(); syncFreeze();
+    $('fCat').onchange(); syncOpened(); syncFreeze(); syncRestock();
     $('fDelete').hidden = !item; $('fDelete').textContent = '刪除'; $('fDelete').dataset.arm = '';
     $('bulkFromForm').hidden = !!item || !!pre; $('formWrap').hidden = false; opened = formValues(); if (!item) setTimeout(() => $('fName').focus(), 50);
   }
@@ -469,6 +469,22 @@
     if (it.openedAt) { b.textContent = '復原開封'; m.textContent = `${it.openedAt} 開封`; }
     else { b.textContent = many ? '開封 1 個' : '已開封:縮短到期日'; m.textContent = `開封後約 ${n} 天內吃完${od ? '(你設定的天數)' : '(保守估計,以包裝為準)'}${many ? ',其餘的到期日不變' : ''}`; }
   }
+  // 快用完但還沒用完,或事後想補買:不必先按「用完」就能放進購物清單。只加入清單,不動表單內容
+  function syncRestock() {
+    $('restockRow').hidden = !editing; if (!editing) return;
+    const on = HK.pendingOnList(state.shopping, $('fName').value);
+    $('fRestock').setAttribute('aria-disabled', String(on)); // 不用 disabled,鍵盤焦點才不會掉
+    $('restockMsg').textContent = on ? '購物清單裡已經有了' : '';
+  }
+  $('fRestock').onclick = () => {
+    const name = $('fName').value.trim();
+    if (!editing || !name || HK.pendingOnList(state.shopping, name)) return;
+    // 冷凍過的,下次買回來還是放原本的位置
+    const location = editing.locationBeforeFreeze && $('fLoc').value === '冷凍' ? editing.locationBeforeFreeze : $('fLoc').value;
+    if (!addToShopping({ name, category: $('fCat').value, location, quantity: 1 })) return;
+    syncRestock(); $('restockMsg').textContent = '已加入購物清單'; announce(`已加入購物清單:${name}`);
+  };
+  $('fName').addEventListener('input', () => { if (editing) syncRestock(); });
   function syncFreeze() {
     const row = $('freezeRow'), it = editing, r = it && !it.done ? (it.locationBeforeFreeze ? { undo: true } : HK.freezeItem(it, today())) : null;
     row.hidden = !r; if (!r) return;
@@ -593,7 +609,7 @@
     const r = bulkParse(), lines = [];
     if (r.items.length) {
       lines.push(`將加入 ${r.items.length} 項:`);
-      for (const i of r.items.slice(0, 8)) lines.push(`${i.name}×${i.quantity}(${i.location}・${HK.shortDay(i.expiry, today())} 到期${i.estimated ? ',估算' : ''})`);
+      for (const i of r.items.slice(0, 8)) lines.push(`${i.name}×${i.quantity}(${i.location}・${HK.shortDay(i.expiry, today())} 週${HK.weekdayName(i.expiry)}到期${i.estimated ? ',估算' : ''})`);
       if (r.items.length > 8) lines.push(`…還有 ${r.items.length - 8} 項`);
     }
     const odd = r.items.filter(i => r.unknown.has(i.id));
