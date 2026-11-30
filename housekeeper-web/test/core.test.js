@@ -1195,3 +1195,30 @@ test('filterItems:多個詞要全部符合,也能用位置找', () => {
   assert.deepEqual(f('kirkland 堅果'), ['Kirkland 堅果']);
   assert.equal(f('   ').length, 3);
 });
+
+test('常見菜名與食材:葉菜、熟菜湯品、乾貨、醬料不再誤判', () => {
+  const H = require('../core.js');
+  const g = n => { const r = H.guessCategory(n); return r ? [r.category, r.location, r.days || null] : null; };
+  assert.deepStrictEqual(g('地瓜葉'), ['蔬菜', '冷藏', 4]);
+  assert.deepStrictEqual(g('地瓜'), ['蔬菜', '冷藏', 10]);
+  assert.deepStrictEqual(g('生魚片'), ['肉類', '冷藏', 1]);
+  for (const n of ['番茄炒蛋', '蘿蔔湯', '地瓜粥', '泡菜鍋', '酸菜魚']) assert.deepStrictEqual(g(n), ['其他', '冷藏', 3], n);
+  assert.deepStrictEqual(g('泡菜'), ['蔬菜', '冷藏', 30]);
+  assert.deepStrictEqual(g('酸菜'), ['蔬菜', '冷藏', 30]);
+  assert.deepStrictEqual(g('八寶粥'), ['其他', '常溫', null]);
+  assert.deepStrictEqual(g('珍珠奶茶'), ['飲料', '冷藏', 1]);
+  assert.deepStrictEqual(g('紅茶'), ['飲料', '常溫', null]);
+  for (const n of ['魷魚絲', '柴魚片', '紅棗', '枸杞']) assert.deepStrictEqual(g(n), ['其他', '常溫', null], n);
+  assert.strictEqual(g('紅棗雞湯')[0], '肉類');
+  for (const n of ['烤肉醬', '柚子醬', '番茄糊', '芥末']) assert.strictEqual(g(n)[0], '調味料', n);
+  for (const n of ['韭黃', '芥藍', '豆苗', '山蘇', '芝麻葉']) assert.deepStrictEqual(g(n), ['蔬菜', '冷藏', 4], n);
+  assert.deepStrictEqual(g('里肌'), ['肉類', '冷藏', 3]);
+  assert.strictEqual(g('普拿疼')[0], '藥品');
+  for (const n of ['檸檬酸', '小蘇打', '除濕劑', '暖暖包']) assert.strictEqual(g(n)[0], '日用品', n);
+  assert.strictEqual(g('小蘇打餅')[0], '其他');
+  assert.strictEqual(g('檸檬')[0], '水果');
+  assert.deepStrictEqual(g('奶酪'), ['乳製品', '冷藏', 5]);
+  assert.strictEqual(g('沙士')[0], '飲料');
+  assert.strictEqual(H.canFreeze({ name: '生魚片', category: '肉類', location: '冷藏' }), false);
+  assert.strictEqual(H.canFreeze({ name: '鮭魚', category: '肉類', location: '冷藏' }), true);
+});
