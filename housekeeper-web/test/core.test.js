@@ -1262,3 +1262,29 @@ test('addShopping:只差空格的同名項目合併', () => {
   const b = HK.addShopping(a, { name: '鮮 奶', quantity: 2 });
   assert.equal(b.list.length, 1); assert.equal(b.list[0].quantity, 3);
 });
+
+test('guessCategory:蔬果做成的粉、乾、油、飲品不照生鮮估', () => {
+  const g = n => { const r = HK.guessCategory(n); return r && `${r.category}/${r.location}`; };
+  for (const n of ['地瓜粉', '地瓜粉 500g', '蓮藕粉', '芒果乾', '香蕉乾', '番茄乾', '蒜味花生', '南瓜籽', '薑糖']) assert.equal(g(n), '其他/常溫', n);
+  for (const n of ['蒜粉', '薑黃粉', '洋蔥粉', '酪梨油', '玉米油', '菜籽油', '葡萄籽油', '蘑菇醬', '薑汁', '苦茶油']) assert.equal(g(n), '調味料/常溫', n);
+  for (const n of ['水果茶', '葡萄酒', '西瓜汁', '芭樂汁 1000ml']) assert.equal(g(n), '飲料/常溫', n);
+  assert.equal(HK.guessCategory('玉米濃湯').days, 3);
+  assert.equal(HK.guessCategory('檸檬塔').days, 3);
+  assert.equal(g('芒果冰'), '其他/冷凍');
+  assert.equal(g('洋蔥湯包'), null);
+  // 反例:生鮮與豆製品不受影響
+  for (const n of ['九層塔', '地瓜', '老薑', '蒜泥', '蔥花']) assert.equal(g(n), '蔬菜/冷藏', n);
+  assert.equal(HK.guessCategory('五香豆乾').days, 5);
+  assert.equal(HK.guessCategory('豆乾').days, 5);
+  assert.equal(g('蘿蔔乾'), '其他/冷藏');
+  assert.equal(g('蔥油雞'), '肉類/冷藏');
+});
+
+test('guessCategory:燈泡、防蚊液與常見糕餅', () => {
+  assert.equal(HK.guessCategory('燈泡').category, '日用品');
+  assert.equal(HK.guessCategory('防蚊液').category, '日用品');
+  assert.equal(HK.guessCategory('提拉米蘇').days, 3);
+  assert.equal(HK.guessCategory('銅鑼燒').days, 4);
+  assert.equal(HK.guessCategory('仙貝').location, '常溫');
+  assert.equal(HK.guessCategory('韭菜腸粉').days, 3);
+});
