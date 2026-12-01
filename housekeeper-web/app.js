@@ -428,7 +428,7 @@
     $('fPurchase').value = item ? item.purchase : today(); $('fMfg').value = item && item.mfg ? item.mfg : '';
     $('fExpiry').value = item ? item.expiry : ''; $('fEst').checked = item ? item.estimated : false; $('fNotes').value = item ? item.notes : ''; $('fOpenDays').value = item && item.openDays ? item.openDays : '';
     if (pre) { $('fName').value = pre.name; $('fCat').value = pre.category; $('fQty').value = pre.quantity; $('fLoc').value = pre.location; $('fTemp').value = pre.tempC; $('fPurchase').value = pre.purchase; $('fExpiry').value = pre.expiry; $('fEst').checked = true; $('fOpenDays').value = pre.openDays || ''; }
-    stopScan(); $('scanMsg').textContent = '';
+    stopScan(); $('scanBox').hidden = !sampleFn || noPhotos; $('scanMsg').textContent = item ? EDIT_HINT : SCAN_HINT;
     $('outcomeRow').hidden = !(item && item.done); $('fOutcome').value = item && item.outcome === 'wasted' ? 'wasted' : 'used';
     $('recallMsg').hidden = !(pre && pre.rough); $('recallMsg').textContent = pre && pre.rough ? `認不出「${pre.name}」的類別，到期日是暫估 ${HK.daysLeft(pre.expiry, today())} 天，請對照包裝修改` : ''; const dl = $('nameList'); dl.textContent = ''; for (const n of HK.knownNames(state.items, 50, state.shopping)) dl.append(new Option(n, n));
     const fq = $('freqNames'); fq.textContent = ''; const fn = item ? [] : HK.frequentNames(state.items);
@@ -531,7 +531,7 @@
     return true;
   }
   // 拍照辨識(需 sample 能力且 images 可用,否則整個區塊隱藏)
-  let sampleFn = null, scanCtl = null;
+  let sampleFn = null, scanCtl = null, noPhotos = false; // noPhotos:這次開頁不能再傳照片
   async function initScan() {
     try {
       if (!(window.claude && window.claude.use)) return;
@@ -540,15 +540,24 @@
       sampleFn = sm; $('scanFile').accept = lim.images.mediaTypes.join(','); $('scanBox').hidden = false; $('bulkScanBox').hidden = false; $('bulkScanFile').accept = lim.images.mediaTypes.join(','); render();
     } catch (e) { /* 沒有就維持手動輸入 */ }
   }
+  // 失敗訊息;若這次開頁不能再用,把入口收起來(訊息留在原地),焦點交給 back
+  function aiFailed(err, task, msg, btn, back) {
+    const r = HK.aiError(err, task); msg.textContent = r.message;
+    if (!r.gone) return;
+    const held = document.activeElement === btn || focusLost();
+    if (r.gone === 'all') sampleFn = null;
+    noPhotos = true; btn.hidden = true; $('bulkReceipt').parentElement.hidden = true; render();
+    if (held && back) back.focus();
+  }
   let thumbUrl = null;
   const SCAN_LABEL = '📷 拍照/選圖辨識', BULK_LABEL = '📷 拍照辨識多件商品';
+  const SCAN_HINT = $('scanMsg').textContent, EDIT_HINT = '拍下包裝上的日期，只會更新到期日與製造日期（會使用你的 Claude 額度）。';
   function stopScan() { if (!scanCtl) return; scanCtl.abort(); scanCtl = null; $('scanBtn').textContent = SCAN_LABEL; $('scanMsg').textContent = ''; }
   function stopBulkScan() { if (!bulkCtl) return; bulkCtl.abort(); bulkCtl = null; $('bulkScan').textContent = BULK_LABEL; $('bulkScanMsg').textContent = ''; }
   const closeBulk = () => { dropGuard(); stopBulkScan(); $('bulkWrap').hidden = true; };
   function showThumb(f) {
     try { if (thumbUrl) URL.revokeObjectURL(thumbUrl); thumbUrl = URL.createObjectURL(f); const t = $('scanThumb'); t.src = thumbUrl; t.hidden = false; } catch (e) { /* 預覽失敗不影響辨識 */ }
   }
-  const SCAN_ERR = { not_granted: '你沒有允許使用 Claude，可以手動輸入。', rate_limited: '太頻繁了，請稍後再試。', image_rejected: '這張圖片無法使用，換一張試試。', invalid_json: '沒有讀出內容，請拍清楚一點再試。', cancelled: '已取消。' };
   $('scanBtn').onclick = () => { if (scanCtl) { scanCtl.abort(); return; } $('scanFile').click(); };
   $('scanFile').onchange = async e => {
     const f = e.target.files[0]; e.target.value = ''; if (!f || !sampleFn) return;
@@ -558,13 +567,19 @@
       if (scanCtl !== ctl) return; // 表單已關閉或換了:丟掉這次結果
       const r = HK.parseScan(raw, today(), state.items);
       if (!r) { msg.textContent = '沒有認出品名，請手動輸入。'; return; }
+      if (editing) {
+        const f = HK.scanFill(editing, r);
+        if (f.set.mfg) $('fMfg').value = f.set.mfg;
+        if (f.set.expiry) { $('fExpiry').value = f.set.expiry; $('fEst').checked = f.set.estimated; syncOpened(); }
+        msg.textContent = f.message; return;
+      }
       // 辨識結果取代整份表單:先前依品名自動帶入的開封天數與說明不再適用
       if (autoOpen && $('fOpenDays').value === autoOpen) $('fOpenDays').value = '';
       autoOpen = ''; $('recallMsg').hidden = true;
       $('fName').value = r.name; $('fCat').value = r.category; $('fQty').value = r.quantity; $('fLoc').value = r.location; $('fTemp').value = r.tempC;
       $('fMfg').value = r.mfg; $('fExpiry').value = r.expiry; $('fEst').checked = r.estimated; $('fCat').onchange(); autoExp = r.estimated ? r.expiry : ''; autoPlaced = false; syncOpened();
       msg.textContent = r.readDate ? '已填入，請對照包裝確認日期。' : '包裝日期看不到，到期日是估算的，請自行確認。';
-    } catch (err) { if (scanCtl === ctl) msg.textContent = ctl.signal.aborted ? SCAN_ERR.cancelled : SCAN_ERR[err && err.code] || '辨識失敗，請手動輸入。'; }
+    } catch (err) { if (scanCtl === ctl) aiFailed(ctl.signal.aborted ? { code: 'cancelled' } : err, 'scan', msg, btn, $('fName')); }
     finally { if (scanCtl === ctl) { scanCtl = null; btn.textContent = SCAN_LABEL; } }
   };
 
@@ -581,7 +596,7 @@
       if (!list.length) { msg.textContent = '沒有認出商品，請換一張或手動輸入。'; return; }
       const cur = $('bulkText').value.trim(); $('bulkText').value = (cur ? cur + '\n' : '') + HK.scanToBulkText(list); HK.scanHints(list, scanHints); bulkSync();
       msg.textContent = `認出 ${list.length} 項，已加到上方文字框，請檢查後再加入（沒看到日期的會用品名估算）。`;
-    } catch (err) { if (bulkCtl === ctl) msg.textContent = ctl.signal.aborted ? SCAN_ERR.cancelled : SCAN_ERR[err && err.code] || '辨識失敗，請手動輸入。'; }
+    } catch (err) { if (bulkCtl === ctl) aiFailed(ctl.signal.aborted ? { code: 'cancelled' } : err, 'scan', msg, btn, $('bulkText')); }
     finally { if (bulkCtl === ctl) { bulkCtl = null; btn.textContent = BULK_LABEL; } }
   };
 
@@ -604,8 +619,8 @@
         const d = el('div', 'rcp'); d.append(el('b', '', r.title + (r.minutes ? `・約 ${r.minutes} 分鐘` : '')), el('div', 'note', '用到：' + r.uses.join('、')), el('div', '', r.how)); out.append(d);
       }
       out.append(el('div', 'note', '食譜由 Claude 提供，僅供參考；食材若有異味或外觀不對請勿食用。'));
-    } catch (err) { if (ctl.signal.aborted || recipeCtl !== ctl) return; out.textContent = SCAN_ERR[err && err.code] || '想不出來，請稍後再試。'; }
-    finally { if (recipeCtl === ctl) { recipeCtl = null; btn.disabled = false; if (hadFocus && focusLost() && !$('recipeWrap').hidden) btn.focus(); } }
+    } catch (err) { if (ctl.signal.aborted || recipeCtl !== ctl) return; aiFailed(err, 'recipe', out, btn, $('recipeClose')); }
+    finally { if (recipeCtl === ctl) { recipeCtl = null; btn.disabled = false; btn.hidden = !sampleFn; if (hadFocus && focusLost() && !$('recipeWrap').hidden) btn.focus(); } }
   }
   const closeRecipes = () => { if (recipeCtl) recipeCtl.abort(); recipeCtl = null; $('recipeWrap').hidden = true; };
   $('recipeClose').onclick = closeRecipes; $('recipeAgain').onclick = () => openRecipes(true);
@@ -630,7 +645,7 @@
     $('bulkPrev').textContent = lines.join('\n'); $('bulkSave').disabled = !r.items.length;
   };
   $('bulkFromForm').onclick = () => { closeForm(); $('bulkOpen').onclick(); };
-  $('bulkOpen').onclick = () => { $('bulkText').value = ''; $('bulkScanMsg').textContent = ''; scanHints = {}; bulkSync(); $('bulkWrap').hidden = false; setTimeout(() => $('bulkText').focus(), 50); };
+  $('bulkOpen').onclick = () => { $('bulkText').value = ''; $('bulkScanMsg').textContent = ''; $('bulkScanBox').hidden = !sampleFn || noPhotos; scanHints = {}; bulkSync(); $('bulkWrap').hidden = false; setTimeout(() => $('bulkText').focus(), 50); };
   $('bulkText').oninput = bulkSync;
   $('bulkCancel').onclick = closeBulk;
   onBackdrop('bulkWrap', () => dismissBulk());
@@ -851,6 +866,7 @@
       } else {
         let p = lastFocus.get(w); lastFocus.delete(w);
         if (p && !document.contains(p)) p = byKey(p.dataset.fk); // 儲存後清單重畫過:找同一顆的新按鈕
+        if (!p && w.id === 'recipeWrap') p = $('banner').querySelector('button'); // 不能再用 Claude 時「想菜色」鈕已收掉
         if (p && p.focus) p.focus();
       }
     }).observe(w, { attributes: true, attributeFilter: ['hidden'] });

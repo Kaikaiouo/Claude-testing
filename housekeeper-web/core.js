@@ -658,6 +658,44 @@
     return (list || []).map(r => [r.name.replace(/[\n,，、;；]/g, ' ').trim(), r.quantity > 1 ? 'x' + r.quantity : '', r.readDate ? r.expiry : '', '@' + r.location].filter(Boolean).join(' ')).join('\n');
   }
 
+  // 編輯既有物品時拍照:只更新包裝上讀得到的日期;名稱、數量、位置等照舊,估算值不蓋掉原本的到期日。
+  // 回傳 { set: 要改的表單欄位, message }
+  function scanFill(old, r) {
+    const set = {};
+    if (r.mfg) set.mfg = r.mfg;
+    const other = r.name && r.name !== old.name ? `照片認出的是「${r.name}」，名稱沒有更動。` : '';
+    const done = msg => {
+      if (set.mfg && (set.expiry || old.expiry) < set.mfg) delete set.mfg;
+      return { set, message: msg + other };
+    };
+    if (!r.readDate) return done('看不到包裝上的到期日，原本的到期日沒有更動。');
+    const frozen = !!old.locationBeforeFreeze;
+    // 開封、冷凍後的到期日是另外算的:包裝日期不能把它往後延,冷凍中也不能縮短
+    if (r.expiry !== old.expiry && (frozen || (old.openedAt && r.expiry > old.expiry))) return done(`包裝日期是 ${r.expiry}，但這項${frozen ? '已冷凍' : '已開封'}，到期日維持原樣。`);
+    set.expiry = r.expiry; set.estimated = false;
+    return done(r.expiry === old.expiry ? '包裝日期和原本的到期日一樣。' : `到期日已改成包裝上的 ${r.expiry}，按儲存才會生效。`);
+  }
+
+  // Claude 呼叫失敗時給使用者看的話。task:'scan' 拍照、'recipe' 想菜色。
+  // gone:'all' 這次開頁不能再用 Claude;'images' 只有傳照片不能用;'' 可以稍後再試
+  const AI_GONE = ['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'];
+  function aiError(err, task) {
+    const code = (err && err.code) || '', scan = task === 'scan';
+    const instead = scan ? '請手動輸入。' : '';
+    if (AI_GONE.includes(code)) return { gone: 'all', message: (code === 'not_granted' ? '你沒有允許這個頁面使用 Claude。' : '這裡目前不能使用 Claude。') + instead };
+    if (code === 'images_unavailable') return { gone: 'images', message: '這裡目前不能傳照片給 Claude。' + instead };
+    const text = {
+      rate_limited: err && err.reason === 'usage_limit' ? '你的 Claude 用量已達上限，額度恢復後再試。' : '太頻繁了，請稍後再試。',
+      session_expired: '登入已過期，請重新整理頁面再試。',
+      upstream_error: '連線或服務暫時有問題，請稍後再試。',
+      image_rejected: '這張圖片無法使用（格式不支援或檔案太大），換一張試試。',
+      invalid_json: scan ? '沒有讀出內容，請拍清楚一點再試。' : '這次的回覆讀不出來，再試一次看看。',
+      refused: scan ? 'Claude 沒有處理這張照片，換一張試試。' : 'Claude 這次沒有回答，換掉一些食材再試。',
+      cancelled: '已取消。',
+    }[code];
+    return { gone: '', message: text || (scan ? '辨識失敗，請手動輸入。' : '想不出來，請稍後再試。') };
+  }
+
   // 新增時偵測重複:同名(忽略空白與大小寫)、未處理、同位置的物品
   // 日期合理性(軟提醒,不擋存檔):到期日早於購買日、已過期超過一年(可能年份打錯)、距今超過 5 年
   function dateWarnings(item, today) {
@@ -1114,7 +1152,7 @@ ${lines}
     return { days, overdue, later };
   }
 
-  const api = { pasteToLine, weekdayName, pendingOnList, stockedHits, stockedText, reopenItem, doneMark, finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, parseShopInput, addShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanHints, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
+  const api = { scanFill, aiError, pasteToLine, weekdayName, pendingOnList, stockedHits, stockedText, reopenItem, doneMark, finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, parseShopInput, addShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanHints, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.HK = api;
 })();

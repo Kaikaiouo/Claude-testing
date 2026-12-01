@@ -1440,3 +1440,33 @@ test('parseBulk:日期寫在前面要有效期字樣或年份;位置的口語寫
   assert.equal(one('感冒藥 @藥櫃').location, '藥箱');
   assert.equal(one('冰箱除臭劑').name, '冰箱除臭劑');
 });
+
+test('scanFill:編輯時拍照只更新讀得到的日期', () => {
+  const old = { name: '鮮奶', expiry: '2026-12-05', location: '冷藏' };
+  const r = (o = {}) => Object.assign({ name: '鮮奶', expiry: '2026-12-09', mfg: '', readDate: true }, o);
+  assert.deepStrictEqual(HK.scanFill(old, r()).set, { expiry: '2026-12-09', estimated: false });
+  const none = HK.scanFill(old, r({ readDate: false, expiry: '2026-12-31' }));
+  assert.deepStrictEqual(none.set, {});
+  assert.match(none.message, /沒有更動/);
+  assert.match(HK.scanFill(old, r({ name: '優格' })).message, /認出的是「優格」/);
+  const opened = Object.assign({}, old, { openedAt: '2026-12-01' });
+  assert.deepStrictEqual(HK.scanFill(opened, r()).set, {});
+  assert.equal(HK.scanFill(opened, r({ expiry: '2026-12-03' })).set.expiry, '2026-12-03');
+  const frozen = Object.assign({}, old, { location: '冷凍', locationBeforeFreeze: '冷藏' });
+  assert.deepStrictEqual(HK.scanFill(frozen, r({ expiry: '2026-12-03' })).set, {});
+  // 製造日期晚於(保留下來的)到期日時不帶入,免得存不了
+  assert.deepStrictEqual(HK.scanFill(old, r({ readDate: false, mfg: '2026-12-20' })).set, {});
+  assert.deepStrictEqual(HK.scanFill(old, r({ readDate: false, mfg: '2026-11-20' })).set, { mfg: '2026-11-20' });
+});
+
+test('aiError:依原因給訊息,想菜色不提照片,不能再用的收起入口', () => {
+  for (const code of ['not_granted', 'sampling_disabled', 'capability_removed']) assert.equal(HK.aiError({ code }, 'scan').gone, 'all', code);
+  assert.equal(HK.aiError({ code: 'images_unavailable' }, 'scan').gone, 'images');
+  for (const code of ['rate_limited', 'upstream_error', 'session_expired', 'invalid_json', 'refused', undefined]) {
+    assert.equal(HK.aiError({ code }, 'recipe').gone, '');
+    assert.doesNotMatch(HK.aiError({ code }, 'recipe').message, /拍|照片|手動輸入/);
+  }
+  assert.match(HK.aiError({ code: 'rate_limited', reason: 'usage_limit' }, 'scan').message, /用量/);
+  assert.match(HK.aiError({ code: 'upstream_error' }, 'scan').message, /稍後/);
+  assert.match(HK.aiError(null, 'scan').message, /手動輸入/);
+});
