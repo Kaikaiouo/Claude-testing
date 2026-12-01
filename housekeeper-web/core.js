@@ -981,6 +981,18 @@
     if (!ch) return addDays(today, Math.max(0, to - now)); // 週日打「週末」就是今天
     return addDays(today, prefix ? to - now : (to - now + 7) % 7);
   }
+  // 「兩週後」「剩3個月」「半年後」「月底」「下個月底」「明年底」:同樣要和品名隔開。
+  // 沒寫「後/剩」的「6個月」「1年」常是適用月齡或規格,「下個月」指哪天不明,都不認
+  const SPAN_N = '(\\d{1,3}|半|[一二兩三四五六七八九十]{1,3})';
+  const SPAN_UNIT = '(週|周|(?:個)?(?:星期|禮拜)|個月|年)';
+  const DATE_SPAN = new RegExp(`^(.*?)(?:\\s+(?:到|至)?|${DATE_LABEL}\\s*[:\\uff1a]?\\s*)(?:(?:再|過)?${SPAN_N}${SPAN_UNIT}後|(?:還有|剩下|剩)${SPAN_N}${SPAN_UNIT}|(這個|這|本|下個|下)?月底|(今|明|20\\d{2})?(年)底)\\s*(?:到期|過期)?$`, 'i');
+  function spanDate(n, unit, today) {
+    if (n === '半') return unit === '年' ? addMonths(today, 6) : unit === '個月' ? addDays(today, 15) : null;
+    const k = cnNumber(n); if (!(k >= 1)) return null;
+    if (unit === '年') return k <= 20 ? addMonths(today, k * 12) : null;
+    if (unit === '個月') return k <= 120 ? addMonths(today, k) : null;
+    return k <= 104 ? addDays(today, k * 7) : null;
+  }
   // 日期前的標籤與分隔符號(「鮮奶 到 12/5」「鮮奶: 12/5」「鮮奶 - 12/5」)不是品名的一部分;數字後的符號保留,交給後面的「認不準就略過」
   const stripSep = s => s.replace(/(?<=[^\d\s])\s*(?:[:\uff1a\u2192\u2013\u2014-]|->)+$/, '').trim();
   const stripLabel = s => stripSep(stripSep(s.trim()).replace(new RegExp(`\\s*${DATE_LABEL}\\s*[:\\uff1a]?$`, 'i'), '').replace(/\s+(?:到|至)$/, ''));
@@ -1008,6 +1020,19 @@
     if (wk) {
       const name = stripLabel(wk[1]);
       return name && parseDay(today) !== null ? { name, date: weekDate(wk[2], wk[3], today) } : null;
+    }
+    const sp = DATE_SPAN.exec(text);
+    if (sp) {
+      const name = stripLabel(sp[1]); if (!name || parseDay(today) === null) return null;
+      const year = +today.slice(0, 4), month = +today.slice(5, 7);
+      let date;
+      if (sp[2] || sp[4]) date = spanDate(sp[2] || sp[4], sp[3] || sp[5], today);
+      else if (sp[8]) date = `${/^20/.test(sp[7] || '') ? sp[7] : year + (sp[7] === '明' ? 1 : 0)}-12-31`;
+      else {
+        const next = /^下/.test(sp[6] || '') ? 1 : 0;
+        date = monthEnd(year + (next && month === 12 ? 1 : 0), next ? month % 12 + 1 : month);
+      }
+      return date ? { name, date } : null;
     }
     const mm = DATE_MONTH.exec(text);
     if (mm) {
@@ -1050,6 +1075,15 @@
     // 後面已經寫了 x2 之類的數量就不重複換
     return p && !/[x×*X]\s*\d/.test(p[3]) ? `${p[3]} x${cnNumber(p[1])}` : line;
   }
+  // 品名結尾留著像日期、但指哪天不確定的寫法:到期日其實是估算的,預覽要講清楚。
+  // 「5號」(電池尺寸)、「6個月」(適用月齡)太容易誤報,不列
+  const VAGUE_DATE = /\s(?:下個?月|下(?:個)?(?:週|周|星期|禮拜)|明年(?:\d{1,2}月)?|\d{1,2}日|\d{1,3}天內)$/;
+  function unreadDateText(items, today) {
+    const odd = (items || []).filter(i => i.estimated && VAGUE_DATE.test(i.name));
+    if (!odd.length) return '';
+    return `沒有讀成到期日（先用估算）：${odd.slice(0, 3).map(i => i.name).join('、')}${odd.length > 3 ? ` 等 ${odd.length} 項` : ''}。請改寫成明確日期，例如「${shortDay(addDays(today, 7), today)}」。`;
+  }
+
   // history:以前的物品,同名的沿用上次的類別、位置與保存天數;hints:拍照辨識到的類別(scanHints)
   // 位置的口語寫法
   const LOC_ALIAS = { 冷藏室: '冷藏', 冰箱: '冷藏', 冷凍庫: '冷凍', 冷凍室: '冷凍', 櫥櫃: '櫃子', 藥櫃: '藥箱' };
@@ -1152,7 +1186,7 @@ ${lines}
     return { days, overdue, later };
   }
 
-  const api = { scanFill, aiError, pasteToLine, weekdayName, pendingOnList, stockedHits, stockedText, reopenItem, doneMark, finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, parseShopInput, addShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanHints, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
+  const api = { unreadDateText, scanFill, aiError, pasteToLine, weekdayName, pendingOnList, stockedHits, stockedText, reopenItem, doneMark, finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, parseShopInput, addShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanHints, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.HK = api;
 })();

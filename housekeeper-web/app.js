@@ -640,6 +640,7 @@
       const days = [...new Set(odd.map(i => HK.daysLeft(i.expiry, today())))].join('、');
       lines.push(`認不出類別：${odd.slice(0, 3).map(i => i.name).join('、')}${odd.length > 3 ? ` 等 ${odd.length} 項` : ''}，暫估 ${days} 天，可能不準。知道日期請接在後面，例如「${odd[0].name} ${HK.shortDay(HK.addDays(today(), 7), today())}」。`);
     }
+    const unread = HK.unreadDateText(r.items, today()); if (unread) lines.push(unread);
     const have = HK.stockedText(HK.stockedHits(r.items, state.items), today()); if (have) lines.push(have);
     if (r.skipped.length) lines.push(`略過無法辨識的：${r.skipped.slice(0, 3).join('、')}${r.skipped.length > 3 ? ` 等 ${r.skipped.length} 行` : ''}`);
     $('bulkPrev').textContent = lines.join('\n'); $('bulkSave').disabled = !r.items.length;

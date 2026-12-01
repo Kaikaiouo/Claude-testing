@@ -1470,3 +1470,29 @@ test('aiError:依原因給訊息,想菜色不提照片,不能再用的收起入�
   assert.match(HK.aiError({ code: 'upstream_error' }, 'scan').message, /稍後/);
   assert.match(HK.aiError(null, 'scan').message, /手動輸入/);
 });
+
+test('批次新增：週、月、年後與月底、年底', () => {
+  const read = (line, today = '2026-12-01') => HK.parseBulk(line, today).items.map(i => [i.name, i.quantity, i.expiry, i.estimated]);
+  const cases = [
+    ['鮮奶 一週後', '鮮奶', '2026-12-08'], ['鮮奶 2週後', '鮮奶', '2026-12-15'], ['鮮奶 兩個禮拜後', '鮮奶', '2026-12-15'],
+    ['醬油 三個月後', '醬油', '2027-03-01'], ['罐頭 半年後', '罐頭', '2027-06-01'], ['面霜 一年後', '面霜', '2027-12-01'],
+    ['豆腐 半個月後', '豆腐', '2026-12-16'], ['藥膏 剩2個月', '藥膏', '2027-02-01'], ['醬油到期：半年後', '醬油', '2027-06-01'],
+    ['優格 月底', '優格', '2026-12-31'], ['泡菜 下個月底', '泡菜', '2027-01-31'], ['罐頭 到年底', '罐頭', '2026-12-31'],
+    ['罐頭 今年底到期', '罐頭', '2026-12-31'], ['米 明年底', '米', '2027-12-31'], ['米 2028年底', '米', '2028-12-31'],
+  ];
+  for (const [line, name, expiry] of cases) assert.deepStrictEqual(read(line), [[name, 1, expiry, false]], line);
+  assert.deepStrictEqual(read('鮮奶 兩週後 2瓶'), [['鮮奶', 2, '2026-12-15', false]]);
+  assert.deepStrictEqual(read('藥膏 月底', '2027-02-10'), [['藥膏', 1, '2027-02-28', false]]);
+  // 月齡、尺寸、沒和品名隔開、指哪天不明的寫法不當日期
+  for (const line of ['奶粉 6個月', '電池 5號', '月底聚餐飲料', '半年後熟成醬油', '滿月 蛋糕', '鮮奶 上月底', '餅乾 下個月']) {
+    const [row] = read(line);
+    assert.strictEqual(row[0], line, line);
+    assert.strictEqual(row[3], true, line);
+  }
+});
+
+test('批次新增：像日期但沒讀成日期的寫法要提醒', () => {
+  const text = line => HK.unreadDateText(HK.parseBulk(line, '2026-12-01').items, '2026-12-01');
+  for (const line of ['餅乾 下個月', '鮮奶 明年3月', '優格 3天內', '豆腐 下週']) assert.match(text(line), /沒有讀成到期日/, line);
+  for (const line of ['電池 5號', '奶粉 6個月', '鮮奶 12/5', '雞蛋', '餅乾 下個月底']) assert.strictEqual(text(line), '', line);
+});
