@@ -1496,3 +1496,25 @@ test('批次新增：像日期但沒讀成日期的寫法要提醒', () => {
   for (const line of ['餅乾 下個月', '鮮奶 明年3月', '優格 3天內', '豆腐 下週']) assert.match(text(line), /沒有讀成到期日/, line);
   for (const line of ['電池 5號', '奶粉 6個月', '鮮奶 12/5', '雞蛋', '餅乾 下個月底']) assert.strictEqual(text(line), '', line);
 });
+
+test('豆漿、油條、罐頭、米食的估算', () => {
+  const g = n => HK.guessCategory(n);
+  for (const n of ['豆漿', '無糖豆漿', '黑豆漿', '米漿', '豆漿400ml']) assert.deepStrictEqual(g(n), { category: '飲料', location: '冷藏', days: 3 }, n);
+  assert.strictEqual(g('保久豆漿').location, '常溫');
+  assert.notStrictEqual(g('豆漿機') && g('豆漿機').days, 3);
+  assert.deepStrictEqual(g('油條'), { category: '其他', location: '常溫', days: 1 });
+  for (const n of ['罐頭', '鮪魚罐', '鮪魚罐頭', '玉米罐', '肉醬罐', '鳳梨罐']) assert.deepStrictEqual(g(n), { category: '其他', location: '常溫', days: 365 }, n);
+  assert.strictEqual(g('啤酒罐').category, '飲料');
+  assert.strictEqual(g('貓罐頭').days, 180);
+  assert.strictEqual(g('河粉').days, 2);
+  assert.strictEqual(g('乾河粉').days, 180);
+  assert.strictEqual(HK.canFreeze({ name: '鮪魚罐', category: '肉類', location: '常溫' }), false);
+});
+
+test('photoResize:只有超過上限的照片才縮', () => {
+  assert.strictEqual(HK.photoResize(4032, 3024, 3e6), null);
+  assert.deepStrictEqual(HK.photoResize(12000, 9000, 15e6), { width: 2000, height: 1500 });
+  assert.deepStrictEqual(HK.photoResize(3000, 12000, 5e6), { width: 500, height: 2000 });
+  assert.deepStrictEqual(HK.photoResize(1500, 1000, 25e6), { width: 1500, height: 1000 });
+  assert.strictEqual(HK.photoResize(0, 0, 25e6), null);
+});

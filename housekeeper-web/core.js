@@ -90,7 +90,7 @@
   const FREEZE_DAYS = { 肉類: 90, 蔬菜: 120, 水果: 120, 乳製品: 30, 其他: 60 };
   // 品名看得出不適合直接冷凍:帶殼蛋與熟蛋、罐頭、乾貨零食、冷凍後會出水變質的生菜/瓜果/根莖與乳品甜點
   // (生菜、黃瓜、蘿蔔、芹菜、生高麗菜、熟馬鈴薯、熟蛋、酸奶油、卡士達、美乃滋:K-State Extension「Foods that Do Not Freeze Well」)
-  const NO_FREEZE = /蛋(?![糕餅塔捲黃麵餃果])|罐頭|罐裝|泡麵|餅乾|洋芋片|零食|生菜|萵苣|沙拉|黃瓜|西瓜|芹菜|豆芽|(?<![胡紅])蘿蔔(?!糕)|高麗菜|馬鈴薯|優格|優酪|養樂多|乳酸|酸奶|布丁|鮮奶油|美乃滋|涼麵|茶碗蒸|豆花|愛玉|仙草|飼料|生魚片/;
+  const NO_FREEZE = /蛋(?![糕餅塔捲黃麵餃果])|罐頭|罐裝|泡麵|餅乾|洋芋片|零食|生菜|萵苣|沙拉|黃瓜|西瓜|芹菜|豆芽|(?<![胡紅])蘿蔔(?!糕)|高麗菜|馬鈴薯|優格|優酪|養樂多|乳酸|酸奶|布丁|鮮奶油|美乃滋|涼麵|茶碗蒸|豆花|愛玉|仙草|飼料|生魚片|油條|(?<![\d一二兩三四五六七八九十半])罐$/;
   const BREAD = /麵包|吐司|土司|貝果|饅頭|包子/;
   // 「其他」類什麼都有:只有冷藏中的(熟食、剩菜等)和麵包類才提供;肉與乳製品不在冷藏的多半是耐放包裝品,也不提供
   function canFreeze(item) {
@@ -611,6 +611,14 @@
   function newSamples(items, today) { return sampleItems(today).filter(s => !findDuplicate(items, s.name, s.location)); }
 
   // ---- 拍照辨識:組 prompt、驗證 Claude 回傳的 JSON(不信任輸入,逐欄檢查)----
+  // 照片超過 Claude 的上限(20 MB、單邊 10,000 px、6400 萬像素)會被拒收:回傳要縮成的尺寸,不必縮回傳 null
+  function photoResize(width, height, bytes, max = 2000) {
+    const w = Number(width), h = Number(height);
+    if (!(w > 0 && h > 0)) return null;
+    if (!(bytes > 20e6 || w > 10000 || h > 10000 || w * h > 64e6)) return null;
+    const k = Math.min(1, max / Math.max(w, h));
+    return { width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(h * k)) };
+  }
   function scanPrompt(today) {
     return `你是家庭物品到期管理的助手。圖片是食品、藥品或日用品的包裝照片。請讀出資訊,只回傳一個 JSON 物件,不要其他文字:
 {"name": 品名(繁體中文,最多 20 字,不含品牌廣告詞), "category": 從 ${CATEGORIES.join('、')} 擇一, "location": 建議存放位置,從 ${LOCATIONS.map(l => l.name).join('、')} 擇一, "expiry": 包裝上印的有效日期/保存期限,格式 YYYY-MM-DD,看不到就填 null, "mfg": 製造日期 YYYY-MM-DD 或 null, "quantity": 圖中同樣的商品數量(整數,預設 1)}
@@ -816,6 +824,10 @@
     ['蔬菜', '冷藏', ['牛蒡', '牛番茄', '牛蕃茄', '雞腿菇']],
     // 地瓜葉是葉菜,不能跟著地瓜放 10 天;生魚片當天吃
     ['蔬菜', '冷藏', ['地瓜葉'], 4],
+    // 油條是當天的早餐,不是油;米苔目、河粉、粄條是生鮮米食
+    ['其他', '常溫', ['油條'], 1],
+    ['其他', '常溫', ['乾河粉', '乾粄條'], 180],
+    ['其他', '冷藏', ['米苔目', '河粉', '粄條'], 2],
     ['肉類', '冷藏', ['生魚片'], 1],
     // 煮好的菜與湯:名字裡有蛋、蘿蔔、地瓜、泡菜、酸菜,但只能放幾天
     ['其他', '常溫', ['八寶粥']],
@@ -930,6 +942,7 @@
   // 臘味、烏魚子是醃製乾燥品,比生鮮肉耐放;只認名字結尾的食材本身,炒好的菜與蘿蔔糕不算
   const CURED = /(?:臘肉|臘腸|臘味|肝腸|烏魚子)(?:禮盒)?$/;
   const COOKED_WORD = /炒|蒸|煮|燉|湯|煲/;
+  const CANNED = { category: '其他', location: '常溫', days: 365 };
   const PACK_SIZE = /[\d.]+(?:公斤|公克|毫升|公升|ml|kg|g|l|斤|包|袋|瓶|罐|盒)?$/i;
   function guessCategory(name) {
     const n = String(name || '').replace(/\s+/g, ''); if (!n) return null;
@@ -938,6 +951,10 @@
     }
     if (PET_FOOD.test(n) && !PET_SUPPLY.test(n)) return /鮮食|生食|生肉/.test(n) ? { category: '其他', location: '冷藏', days: 3 } : { category: '其他', location: '常溫', days: 180 };
     const bare = n.replace(PACK_SIZE, '');
+    // 現做/冷藏豆漿、米漿放不久;保久包裝仍照一般飲料(天數為保守估計,以包裝為準)
+    if (/(?:豆漿|米漿)$/.test(bare) && !/保久|鋁箔|利樂/.test(n)) return { category: '飲料', location: '冷藏', days: 3 };
+    // 未開罐的罐頭:高酸性食品建議 12–18 個月,取保守的一年(Clemson HGIC 3505)
+    if (/罐頭$/.test(bare)) return Object.assign({}, CANNED);
     // 參考 FoodSafety.gov 冷藏表的硬質香腸 2–3 週;烏魚子取 30 天,皆以包裝為準
     if (CURED.test(bare) && !COOKED_WORD.test(bare)) return { category: '肉類', location: '冷藏', days: /烏魚子/.test(bare) ? 30 : 21 };
     if (DRY_GRAIN.test(n.replace(/[\d.]+(?:公斤|公克|台斤|kg|g|斤|包|袋)?$/i, ''))) return { category: '其他', location: '常溫', days: 180 };
@@ -948,6 +965,8 @@
         const base = n.replace(PACK_SIZE, ''), made = MADE_FROM.find(([re]) => re.test(base));
         if (made) return made[1] && Object.assign({}, made[1]);
       }
+      // 「鮪魚罐、玉米罐」是罐頭,不能照生鮮估
+      if (/罐$/.test(bare) && ['肉類', '蔬菜', '水果'].includes(category)) return Object.assign({}, CANNED);
       return days ? { category, location, days } : { category, location };
     }
     return null;
@@ -1186,7 +1205,7 @@ ${lines}
     return { days, overdue, later };
   }
 
-  const api = { unreadDateText, scanFill, aiError, pasteToLine, weekdayName, pendingOnList, stockedHits, stockedText, reopenItem, doneMark, finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, parseShopInput, addShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanHints, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
+  const api = { photoResize, unreadDateText, scanFill, aiError, pasteToLine, weekdayName, pendingOnList, stockedHits, stockedText, reopenItem, doneMark, finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, parseShopInput, addShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanHints, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.HK = api;
 })();

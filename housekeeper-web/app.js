@@ -558,12 +558,27 @@
   function showThumb(f) {
     try { if (thumbUrl) URL.revokeObjectURL(thumbUrl); thumbUrl = URL.createObjectURL(f); const t = $('scanThumb'); t.src = thumbUrl; t.hidden = false; } catch (e) { /* 預覽失敗不影響辨識 */ }
   }
+  // 超大照片先縮小再送;瀏覽器解不開就原樣送出,由辨識端回報
+  async function fitPhoto(f) {
+    try {
+      const bmp = await createImageBitmap(f);
+      try {
+        const size = HK.photoResize(bmp.width, bmp.height, f.size); if (!size) return f;
+        const c = document.createElement('canvas'); c.width = size.width; c.height = size.height;
+        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height); // 透明底轉 JPEG 會變黑
+        return await new Promise(ok => c.toBlob(b => ok(b || f), 'image/jpeg', 0.9));
+      } finally { bmp.close(); }
+    } catch (e) { return f; }
+  }
   $('scanBtn').onclick = () => { if (scanCtl) { scanCtl.abort(); return; } $('scanFile').click(); };
   $('scanFile').onchange = async e => {
     const f = e.target.files[0]; e.target.value = ''; if (!f || !sampleFn) return;
     const msg = $('scanMsg'), btn = $('scanBtn'); const ctl = scanCtl = new AbortController(); showThumb(f); btn.textContent = '辨識中…（再按一次取消）'; msg.textContent = '正在讀取包裝…';
     try {
-      const raw = await sampleFn.json(HK.scanPrompt(today()), { images: [f], modelTier: 'quick', signal: ctl.signal });
+      const img = await fitPhoto(f);
+      if (scanCtl !== ctl) return;
+      if (ctl.signal.aborted) throw { code: 'cancelled' };
+      const raw = await sampleFn.json(HK.scanPrompt(today()), { images: [img], modelTier: 'quick', signal: ctl.signal });
       if (scanCtl !== ctl) return; // 表單已關閉或換了:丟掉這次結果
       const r = HK.parseScan(raw, today(), state.items);
       if (!r) { msg.textContent = '沒有認出品名，請手動輸入。'; return; }
@@ -590,7 +605,10 @@
     const f = e.target.files[0]; e.target.value = ''; if (!f || !sampleFn) return;
     const msg = $('bulkScanMsg'), btn = $('bulkScan'); const ctl = bulkCtl = new AbortController(); btn.textContent = '辨識中…（再按一次取消）'; msg.textContent = '正在看照片裡有哪些東西…';
     try {
-      const raw = await sampleFn.json(HK.scanMultiPrompt(today(), { receipt: $('bulkReceipt').checked }), { images: [f], modelTier: 'quick', signal: ctl.signal });
+      const img = await fitPhoto(f);
+      if (bulkCtl !== ctl) return;
+      if (ctl.signal.aborted) throw { code: 'cancelled' };
+      const raw = await sampleFn.json(HK.scanMultiPrompt(today(), { receipt: $('bulkReceipt').checked }), { images: [img], modelTier: 'quick', signal: ctl.signal });
       if (bulkCtl !== ctl) return;
       const list = HK.parseScanMulti(raw, today(), state.items);
       if (!list.length) { msg.textContent = '沒有認出商品，請換一張或手動輸入。'; return; }
