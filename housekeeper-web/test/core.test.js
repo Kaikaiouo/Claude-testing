@@ -830,8 +830,8 @@ test('想菜色「換一批」把建議過的菜名帶進提示,最多 12 道', 
 });
 
 test('bannerText:沒有快到期時不寫「另有 0 項」,提醒 0 天寫今天到期', () => {
-  assert.strictEqual(HK.bannerText(2, 0, 3), '有 2 項已過期,請盡快處理');
-  assert.strictEqual(HK.bannerText(2, 1, 3), '有 2 項已過期,另有 1 項快到期,請盡快處理');
+  assert.strictEqual(HK.bannerText(2, 0, 3), '有 2 項已過期，請盡快處理');
+  assert.strictEqual(HK.bannerText(2, 1, 3), '有 2 項已過期，另有 1 項快到期，請盡快處理');
   assert.strictEqual(HK.bannerText(0, 3, 3), '有 3 項在 3 天內到期');
   assert.strictEqual(HK.bannerText(0, 1, 0), '有 1 項今天到期');
   assert.strictEqual(HK.bannerText(0, 0, 3), '');
@@ -969,8 +969,8 @@ test('購物清單放入庫存:認不出類別的品名要標示暫估', () => {
   const list = ['神祕商品', '鮮奶', '另一個怪東西', '第三個怪東西'].map(name => HK.makeShopItem({ name, bought: true }));
   const r = HK.shopBoughtToItems(list, T);
   assert.deepStrictEqual(r.rough, ['神祕商品', '另一個怪東西', '第三個怪東西']);
-  assert.match(HK.shopPutText(4, r.rough), /認不出類別:神祕商品、另一個怪東西 等 3 項/);
-  assert.strictEqual(HK.shopPutText(2, []), '已放入 2 項(到期日為估算)');
+  assert.match(HK.shopPutText(4, r.rough), /認不出類別：神祕商品、另一個怪東西 等 3 項/);
+  assert.strictEqual(HK.shopPutText(2, []), '已放入 2 項（到期日為估算）');
 });
 
 test('canFreeze:不建議冷凍帶殼蛋、罐頭、乾貨、生菜瓜果等;熟食、麵包、一般食材仍可', () => {
@@ -989,8 +989,8 @@ test('canFreeze:不建議冷凍帶殼蛋、罐頭、乾貨、生菜瓜果等;熟
 
 test('freezeText:列出品名,超過三項縮寫', () => {
   const it = n => ({ name: n });
-  assert.strictEqual(HK.freezeText([it('雞胸肉'), it('鮮奶')]), '已移到冷凍:「雞胸肉」、「鮮奶」(到期日為估算)');
-  assert.strictEqual(HK.freezeText(['a', 'b', 'c', 'd'].map(it)), '已移到冷凍:「a」、「b」、「c」 等 4 項(到期日為估算)');
+  assert.strictEqual(HK.freezeText([it('雞胸肉'), it('鮮奶')]), '已移到冷凍：「雞胸肉」、「鮮奶」（到期日為估算）');
+  assert.strictEqual(HK.freezeText(['a', 'b', 'c', 'd'].map(it)), '已移到冷凍：「a」、「b」、「c」 等 4 項（到期日為估算）');
 });
 
 test('guessCategory:米與乾豆、火鍋料、即食品等常見詞,反例不誤判', () => {
@@ -1037,7 +1037,7 @@ test('mergeDiff:匯出再匯入同一份備份不算變更;覆蓋與變回待處
   assert.deepEqual(back.map(i => i.id).sort(), ['d', 'f', 'l', 'z']);
   assert.strictEqual(back.find(i => i.id === 'd'), done);
   assert.strictEqual(back.find(i => i.id === 'l').quantity, 3);
-  assert.match(HK.restoreText(d, { added: [], replaced: [] }, false, 2), /新增 1 項、用備份覆蓋 2 項\(其中 1 項已處理的變回待處理\)。略過 2 筆/);
+  assert.match(HK.restoreText(d, { added: [], replaced: [] }, false, 2), /新增 1 項、用備份覆蓋 2 項（其中 1 項已處理的變回待處理）。略過 2 筆/);
   assert.match(HK.restoreText(same, same, false), /沒有變更/);
 });
 
@@ -1155,7 +1155,7 @@ test('stockedHits/stockedText:一次新增前提醒清單裡已經有的同名�
   const hits = HK.stockedHits(items, its);
   assert.deepEqual(hits.map(i => i.id), ['a']); // 同一筆只列一次;已處理、不同位置不算
   const text = HK.stockedText(hits, '2026-11-29');
-  assert.ok(text.includes('鮮奶(冷藏,') && text.includes('到期'));
+  assert.ok(text.includes('鮮奶（冷藏，') && text.includes('到期'));
   assert.equal(HK.stockedText([], '2026-11-29'), '');
   const many = ['a', 'b', 'c', 'd'].map(n => ({ id: n, name: n, location: '冷藏', expiry: '2026-12-01' }));
   assert.ok(HK.stockedText(many, '2026-11-29').includes('等 4 項'));
@@ -1384,4 +1384,39 @@ test('分享的快到期清單可貼回:購物清單只取品名數量,批次新
   assert.deepEqual(r.items.map(i => [i.name, i.quantity, i.location, i.expiry, i.estimated]), [
     ['剩菜', 1, '冷藏', '2026-11-29', false], ['維他命B12', 1, '藥箱', '2026-12-01', true], ['鮮奶', 2, '冷藏', '2026-12-03', false]]);
   assert.deepEqual(r.skipped, []);
+});
+
+test('guessCategory:冬季與常見品項(蛋餃、薑餅、核桃、蒸蛋、大福等)', () => {
+  const g = n => { const r = HK.guessCategory(n); return r && [r.category, r.location, r.days]; };
+  assert.deepEqual(g('蛋餃'), ['肉類', '冷藏', 3]);
+  for (const n of ['蒸蛋', '酸辣湯', '獅子頭']) assert.deepEqual(g(n), ['其他', '冷藏', 3], n);
+  for (const n of ['薑汁撞奶', '草莓大福']) assert.deepEqual(g(n), ['其他', '冷藏', 2], n);
+  for (const n of ['薑餅人', '南棗核桃糕', '腰果', '牛軋餅', '羊羹', '王子麵', '可可粉']) assert.deepEqual(g(n), ['其他', '常溫', undefined], n);
+  assert.deepEqual(g('飯捲'), ['其他', '冷藏', 1]);
+  assert.deepEqual(g('抓餅'), ['其他', '冷凍', undefined]);
+  assert.deepEqual(g('茼蒿'), ['蔬菜', '冷藏', 4]);
+  assert.equal(g('蜜棗')[0], '水果');
+  assert.equal(g('快篩試劑')[0], '藥品');
+  assert.equal(g('潤唇膏')[0], '保養品');
+  assert.equal(g('烘焙紙')[0], '日用品');
+  assert.equal(g('掛耳包')[0], '飲料');
+  // 反例:原本的分類不受影響
+  assert.deepEqual(g('核桃蛋糕'), ['其他', '冷藏', 3]);
+  assert.deepEqual(g('核桃麵包'), ['其他', '常溫', 4]);
+  assert.equal(g('櫻桃')[0], '水果');
+  assert.equal(g('雞蛋')[2], 21);
+});
+
+test('介面文案:中文旁邊用全形標點', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const read = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  const bad = /[\u4e00-\u9fff」』][,:;!?()]|[,:;!?()][\u4e00-\u9fff「『]/;
+  // 頁面上看得到的文字與提示屬性
+  const html = read('index.html').replace(/<(style|script)[\s\S]*?<\/\1>|<!--[\s\S]*?-->/g, '');
+  const attrs = [...html.matchAll(/(?:placeholder|aria-label|title)="([^"]*)"/g)].map(m => m[1]);
+  for (const s of [...html.split(/<[^>]*>/), ...attrs]) assert.ok(!bad.test(s), s.trim());
+  const shown = [HK.bannerText(2, 1, 3), HK.freezeText([{ name: '雞胸肉' }]), HK.shopPutText(2, ['神祕商品']),
+    HK.syncText(false, 10), HK.syncText(true, 300000), HK.saveErrorText('cancelled'),
+    HK.expiringText([HK.makeItem({ name: '鮮奶', category: '乳製品', location: '冷藏', quantity: 1, purchase: '2026-12-01', expiry: '2026-12-03' }, '2026-12-01').item], '2026-12-01')];
+  for (const s of shown) assert.ok(!bad.test(s), s);
 });
