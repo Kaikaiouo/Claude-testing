@@ -372,12 +372,16 @@
   const PRICE = /(?:NT)?[$＄]\s?\d+(?:,\d{3})*(?:\.\d+)?|[ \t]+\d{1,5}[ \t]*元(?=[ \t]*(?:[,，、;；\r\n]|$))/g;
   const LIST_MARK = /^\s*(?:(?:[-*•・]\s*)?(?:\[[ xX✓✔]?\]|[□▢☐☑☒✅✓✔]️?)|・)\s*/;
   const LIST_TITLE = /^\s*【[^】]*清單】\s*$/;
-  function listLines(text) {
+  // 分享出去的「快到期清單」每一列(expiringText 的格式):品名、數量、位置、到期日、是否估算
+  const SHARED_ROW = /^\s*・\s*(.+?)(?:\s*[\u00d7x](\d{1,2}))?\s*[(\uff08](冷藏|冷凍|常溫|櫃子|藥箱)[,\uff0c]\s*(\d{4}-\d{2}-\d{2})(\s*估算)?[,\uff0c]\s*(?:過期 ?\d+ ?天|今天到期|\d+ ?天後到期)[)\uff09]\s*$/;
+  // full:保留到期日與位置(一次新增用);否則只留品名與數量(購物清單用)
+  const sharedRow = (line, full) => line.replace(SHARED_ROW, (_, name, qty, loc, date) => `${name}${qty ? ' x' + qty : ''}${full ? ` ${date} @${loc}` : ''}`);
+  function listLines(text, full = false) {
     const lines = String(text || '').split(/\r\n|\r|\n/);
     // 類別行只在看得出是分享出去的清單時才略過,手打的「飲料」仍算一項
     const shared = lines.some(l => /^\s*(?:【購物清單】|□)/.test(l));
     return lines.filter(l => !LIST_TITLE.test(l) && !(shared && CATEGORIES.includes(l.trim())))
-      .map(l => l.replace(LIST_MARK, '').replace(PRICE, ''));
+      .map(l => (SHARED_ROW.test(l) ? sharedRow(l, full) : l.replace(LIST_MARK, '').replace(PRICE, '')));
   }
   // 單行輸入框貼多行文字時瀏覽器會把換行吃掉、黏成一串:先整理成用頓號分隔的一行
   function pasteToLine(text) {
@@ -805,7 +809,7 @@
     ['肉類', '冷藏', ['漢堡排', '漢堡肉'], 2],
     ['乳製品', '冷藏', ['披薩起司', '披薩乳酪']],
     ['其他', '常溫', ['漢堡麵包', '漢堡包'], 4],
-    ['其他', '冷藏', ['蝦米', '蝦皮', '蘿蔔乾', '菜脯', '小魚乾'], 90],
+    ['其他', '冷藏', ['蝦米', '蝦皮', '蘿蔔乾', '菜脯', '魚乾'], 90],
     ['其他', '冷藏', ['紅豆湯', '綠豆湯', '花生湯'], 3],
     ['其他', '常溫', ['麻糬'], 2],
     ['其他', '常溫', ['果凍', '飼料', '狗糧', '貓糧']],
@@ -817,6 +821,9 @@
     ['其他', '冷藏', ['茶碗蒸'], 2],
     ['其他', '冷藏', ['剩菜', '剩飯', '剩湯', '熟食', '滷味', '滷菜', '味噌湯', '紫菜湯'], 3],
     ['其他', '常溫', ['紫菜']],
+    ['其他', '冷藏', ['佛跳牆', '米糕'], 3],
+    ['其他', '常溫', ['發糕'], 3],
+    ['藥品', '藥箱', ['退熱貼']],
     ['其他', '冷凍', ['蔥油餅', '蔥抓餅']],
     ['肉類', '冷藏', ['藥燉', '藥膳'], 3],
     ['藥品', '藥箱', ['魚油', '葉黃素']],
@@ -838,10 +845,10 @@
     ['其他', '冷藏', ['蛋糕', '泡芙', '蛋塔', '提拉米蘇', '布朗尼'], 3],
     ['其他', '冷藏', ['蛋'], 21],
     ['其他', '常溫', ['麵包', '吐司', '土司', '貝果', '饅頭', '包子', '可頌', '司康', '銅鑼燒'], 4],
-    ['其他', '常溫', ['泡麵', '餅乾', '零食', '罐頭', '洋芋片', '麥片', '糙米', '白米', '米粉', '冬粉', '義大利麵', '堅果', '海苔']],
+    ['其他', '常溫', ['泡麵', '餅乾', '零食', '罐頭', '洋芋片', '麥片', '糙米', '白米', '米粉', '冬粉', '義大利麵', '堅果', '開心果', '海苔']],
     ['藥品', '藥箱', ['藥', '普拿疼', '退燒', '感冒', '止痛', '維他命', '益生菌', '眼藥', '消炎', '貼布', '口罩']],
     ['保養品', '櫃子', ['洗面乳', '乳液', '面膜', '精華', '防曬', '化妝水', '卸妝', '護手霜', '洗髮', '沐浴', '牙膏', '漱口水', '保濕', '口紅', '粉底', '染髮', '護唇膏', '身體乳', '牙線']],
-    ['日用品', '櫃子', ['衛生紙', '洗衣', '洗碗', '洗潔', '電池', '垃圾袋', '漂白', '柔軟精', '衛生棉', '尿布', '濕紙巾', '保鮮膜', '鋁箔', '洗手乳', '肥皂', '香皂', '牙刷', '刮鬍刀', '蚊香', '殺蟲', '芳香劑', '濾心', '濾芯', '隱形眼鏡', '棉花棒', '面紙', '紙巾', '抹布', '除濕', '暖暖包', '燈泡', '防蚊', '保險套', '小蘇打', '檸檬酸']],
+    ['日用品', '櫃子', ['衛生紙', '洗衣', '洗碗', '洗潔', '電池', '垃圾袋', '漂白', '柔軟精', '衛生棉', '尿布', '濕紙巾', '保鮮膜', '鋁箔', '洗手乳', '肥皂', '香皂', '牙刷', '刮鬍刀', '蚊香', '殺蟲', '芳香劑', '濾心', '濾芯', '隱形眼鏡', '棉花棒', '面紙', '紙巾', '抹布', '除濕', '暖暖包', '燈泡', '防蚊', '保險套', '小蘇打', '檸檬酸', '奶嘴']],
     // 以下為保守的冷藏天數估計(參考 USDA FoodKeeper 的一般範圍,以包裝與食材狀態為準);要放在同類別的一般列之前
     ['蔬菜', '冷藏', ['泡菜', '榨菜', '醃菜', '酸菜'], 30],
     ['乳製品', '冷藏', ['鮮奶油'], 10],
@@ -876,12 +883,22 @@
     [/冰$/, { category: '其他', location: '冷凍' }],
     [/[粉籽糖]$|(?<!豆)乾$|花生$|糖葫蘆$/, { category: '其他', location: '常溫' }],
   ];
+  // 寵物食品:名字裡常有肉、魚、奶,但不能照生鮮估(貓肉泥原本當肉類放 3 天)。熱狗、熊貓餅乾不算
+  const PET_FOOD = /寵物|化毛|潔牙骨|飼料|犬糧|(?:幼犬|幼貓)(?!.*(?:墊|窩|籠))|(?<!熱)狗(?:罐|糧|食(?!譜)|零食|肉乾|肉泥|鮮食|餅乾|點心)|(?<!熊)貓(?:罐|糧|食(?!譜)|零食|肉乾|肉泥|鮮食|餅乾|點心|條|草)/;
+  const PET_SUPPLY = /砂|洗|巾|尿|墊|梳|藥|碗|玩具/; // 寵物用品不是食品,交給後面的一般規則
+  // 臘味、烏魚子是醃製乾燥品,比生鮮肉耐放;只認名字結尾的食材本身,炒好的菜與蘿蔔糕不算
+  const CURED = /(?:臘肉|臘腸|臘味|肝腸|烏魚子)(?:禮盒)?$/;
+  const COOKED_WORD = /炒|蒸|煮|燉|湯|煲/;
   const PACK_SIZE = /[\d.]+(?:公斤|公克|毫升|公升|ml|kg|g|l|斤|包|袋|瓶|罐|盒)?$/i;
   function guessCategory(name) {
     const n = String(name || '').replace(/\s+/g, ''); if (!n) return null;
     if (/^冷凍|冷凍$/.test(n) && n.length > 2) { // 「冷凍雞胸肉」→ 肉類放冷凍;猜不到類別則歸其他
       const g = guessCategory(n.replace(/冷凍/g, '')); return { category: g ? g.category : '其他', location: '冷凍' };
     }
+    if (PET_FOOD.test(n) && !PET_SUPPLY.test(n)) return /鮮食|生食|生肉/.test(n) ? { category: '其他', location: '冷藏', days: 3 } : { category: '其他', location: '常溫', days: 180 };
+    const bare = n.replace(PACK_SIZE, '');
+    // 參考 FoodSafety.gov 冷藏表的硬質香腸 2–3 週;烏魚子取 30 天,皆以包裝為準
+    if (CURED.test(bare) && !COOKED_WORD.test(bare)) return { category: '肉類', location: '冷藏', days: /烏魚子/.test(bare) ? 30 : 21 };
     if (DRY_GRAIN.test(n.replace(/[\d.]+(?:公斤|公克|台斤|kg|g|斤|包|袋)?$/i, ''))) return { category: '其他', location: '常溫', days: 180 };
     if (COOKED_RICE.test(n.replace(/[\d.]+(?:公斤|公克|kg|g|包|盒|碗)?$/i, ''))) return { category: '其他', location: '冷藏', days: 3 };
     for (const [category, location, words, days] of NAME_HINTS) {
@@ -989,7 +1006,9 @@
   // history:以前的物品,同名的沿用上次的類別、位置與保存天數;hints:拍照辨識到的類別(scanHints)
   function parseBulk(text, today, history = [], hints = {}) {
     const unknown = new Set();
-    const parts = listLines(halfWidth(text)).join('\n').replace(/^[ \t]*\d{1,2}[、）．](?!\d)/gm, '').split(/[\n\r,，、;；]+/), map = new Map(), skipped = [];
+    // 分享來的清單裡原本標「估算」的日期,貼回後仍標估算
+    const guessedDates = new Set(String(text || '').split(/[\r\n]+/).map(l => SHARED_ROW.exec(halfWidth(l))).filter(m => m && m[5]).map(m => `${m[1].trim()}|${m[4]}`));
+    const parts = listLines(halfWidth(text), true).join('\n').replace(/^[ \t]*\d{1,2}[、）．](?!\d)/gm, '').split(/[\n\r,，、;；]+/), map = new Map(), skipped = [];
     for (let raw of parts) {
       raw = raw.replace(/^[\s\-•*·●]*\d+[.)](?!\d)\s*/, '').replace(/^[\s\-•*·●]+/, '').trim(); if (!raw) continue;
       let qty = 1, name = raw, m, given = null, forceLoc = null;
@@ -1018,7 +1037,7 @@
       if (forceLoc && forceLoc !== g.location) g = { category: g.category, location: forceLoc };
       const loc = LOCATIONS.find(l => l.name === g.location);
       const exp = given || estimateExpiry(name, g.category, g.location, today, history);
-      const r = makeItem({ name, category: g.category, location: g.location, quantity: qty, purchase: today, expiry: exp, estimated: !given, tempC: loc && loc.tempC !== null ? loc.tempC : '' }, today);
+      const r = makeItem({ name, category: g.category, location: g.location, quantity: qty, purchase: today, expiry: exp, estimated: !given || guessedDates.has(`${name}|${given}`), tempC: loc && loc.tempC !== null ? loc.tempC : '' }, today);
       if (r.item) { map.set(key, r.item); if (!guessed && !given) unknown.add(r.item.id); } else skipped.push(raw);
       if (map.size >= 50) break;
     }
@@ -1032,7 +1051,7 @@
   const NOT_COOKABLE = /飼料|寵物|化毛|潔牙骨|(?<!熱)狗(?:罐|糧|食|零食|肉乾|肉泥|鮮食)|(?<!熊)貓(?:罐|糧|食|零食|肉泥|鮮食|條|草)|母乳|配方奶|奶粉|副食品/;
   function recipeCandidates(items, today, within = 3, max = 8) {
     const seen = new Set(), out = [];
-    for (const i of items.filter(x => !x.done && FOOD_CATS.includes(x.category) && x.location !== '藥箱' && x.location !== '櫃子' && !NOT_COOKABLE.test(x.name))
+    for (const i of items.filter(x => !x.done && FOOD_CATS.includes(x.category) && x.location !== '藥箱' && x.location !== '櫃子' && !NOT_COOKABLE.test(x.name) && !PET_FOOD.test(x.name))
       .map(x => ({ x, d: daysLeft(x.expiry, today) })).filter(o => o.d >= 0 && o.d <= within).sort((a, b) => a.d - b.d)) {
       const k = String(i.x.name).trim().toLowerCase(); if (!k || seen.has(k)) continue; seen.add(k);
       out.push({ name: String(i.x.name).trim().slice(0, 20), daysLeft: i.d, location: i.x.location });

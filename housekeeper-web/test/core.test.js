@@ -1012,7 +1012,7 @@ test('guessCategory:米與乾豆、火鍋料、即食品等常見詞,反例不�
   assert.deepEqual(g('冷凍披薩'), ['其他', '冷凍', null]);
   assert.deepEqual(g('油麵'), ['其他', '冷藏', 5]);
   assert.deepEqual(g('香水'), ['保養品', '櫃子', null]);
-  assert.deepEqual(g('貓飼料'), ['其他', '常溫', null]);
+  assert.deepEqual(g('貓飼料'), ['其他', '常溫', 180]);
 });
 
 test('mergeDiff:匯出再匯入同一份備份不算變更;覆蓋與變回待處理有計數', () => {
@@ -1351,4 +1351,37 @@ test('寵物食品與嬰兒奶品不列入想菜色', () => {
   const mk = name => ({ id: name, name, category: '其他', location: '冷藏', expiry: '2026-12-02', quantity: 1 });
   const out = HK.recipeCandidates(['貓罐頭', '狗糧', '寵物鮮食', '貓肉泥', '母乳', '配方奶', '寶寶副食品', '熱狗罐頭', '熊貓餅乾', '雞蛋'].map(mk), '2026-12-01').map(c => c.name);
   assert.deepStrictEqual(out, ['熱狗罐頭', '熊貓餅乾', '雞蛋']);
+});
+
+test('寵物食品不照生鮮估算,寵物用品與熱狗不受影響', () => {
+  for (const n of ['貓肉泥', '狗肉乾', '貓罐頭', '狗飼料', '犬糧', '寵物牛奶', '狗潔牙骨', '貓草']) assert.deepEqual(HK.guessCategory(n), { category: '其他', location: '常溫', days: 180 }, n);
+  assert.deepEqual(HK.guessCategory('狗鮮食'), { category: '其他', location: '冷藏', days: 3 });
+  assert.equal(HK.guessCategory('貓砂').category, '日用品');
+  assert.equal(HK.guessCategory('熱狗').category, '肉類');
+  assert.notEqual((HK.guessCategory('熊貓餅乾') || {}).days, 180);
+});
+
+test('年節與冬季食材的分類', () => {
+  assert.equal(HK.guessCategory('臘肉').days, 21);
+  assert.equal(HK.guessCategory('廣式臘腸 300g').days, 21);
+  assert.equal(HK.guessCategory('烏魚子禮盒').days, 30);
+  assert.notEqual(HK.guessCategory('蒜苗炒臘肉').days, 21);
+  assert.equal(HK.guessCategory('臘味蘿蔔糕').days, 3);
+  assert.equal(HK.guessCategory('香腸').days, undefined);
+  for (const n of ['佛跳牆', '筒仔米糕', '發糕']) assert.equal(HK.guessCategory(n).days, 3, n);
+  assert.equal(HK.guessCategory('魚乾').days, 90);
+  assert.equal(HK.guessCategory('開心果').location, '常溫');
+  assert.equal(HK.guessCategory('奶嘴').category, '日用品');
+  assert.equal(HK.guessCategory('退熱貼').category, '藥品');
+});
+
+test('分享的快到期清單可貼回:購物清單只取品名數量,批次新增保留日期與位置', () => {
+  const today = '2026-12-01';
+  const mk = (name, location, quantity, expiry, estimated) => HK.makeItem({ name, location, quantity, expiry, estimated, category: '其他' }, today).item;
+  const text = HK.expiringText([mk('鮮奶', '冷藏', 2, '2026-12-03', false), mk('維他命B12', '藥箱', 1, '2026-12-01', true), mk('剩菜', '冷藏', 1, '2026-11-29', false)], today);
+  assert.deepEqual(HK.parseShopInput(text), [{ name: '剩菜', quantity: 1 }, { name: '維他命B12', quantity: 1 }, { name: '鮮奶', quantity: 2 }]);
+  const r = HK.parseBulk(text, today);
+  assert.deepEqual(r.items.map(i => [i.name, i.quantity, i.location, i.expiry, i.estimated]), [
+    ['剩菜', 1, '冷藏', '2026-11-29', false], ['維他命B12', 1, '藥箱', '2026-12-01', true], ['鮮奶', 2, '冷藏', '2026-12-03', false]]);
+  assert.deepEqual(r.skipped, []);
 });
