@@ -1420,3 +1420,23 @@ test('介面文案:中文旁邊用全形標點', () => {
     HK.expiringText([HK.makeItem({ name: '鮮奶', category: '乳製品', location: '冷藏', quantity: 1, purchase: '2026-12-01', expiry: '2026-12-03' }, '2026-12-01').item], '2026-12-01')];
   for (const s of shown) assert.ok(!bad.test(s), s);
 });
+
+test('parseBulk:標籤、分隔符號、「過期」結尾與剩幾天都讀得到日期,品名不帶雜字', () => {
+  const one = s => { const i = HK.parseBulk(s, '2026-12-01').items[0]; return i && [i.name, i.quantity, i.expiry]; };
+  for (const s of ['鮮奶 到 12/5', '鮮奶 保存到12/5', '鮮奶 有效至 2026.12.05', '鮮奶 過期日 12/5', '鮮奶 12/5過期', '鮮奶: 12/5', '鮮奶：12/5', '鮮奶 - 12/5', '鮮奶 → 12/5', '鮮奶 -> 12/5'])
+    assert.deepStrictEqual(one(s), ['鮮奶', 1, '2026-12-05'], s);
+  assert.deepStrictEqual(one('鮮奶 剩3天'), ['鮮奶', 1, '2026-12-04']);
+  assert.deepStrictEqual(one('鮮奶 明天過期'), ['鮮奶', 1, '2026-12-02']);
+  assert.deepStrictEqual(one('鮮奶 12/5 2'), ['鮮奶', 2, '2026-12-05']);
+  assert.deepStrictEqual(one('鮮奶\t12/5\t2'), ['鮮奶', 2, '2026-12-05']);
+});
+
+test('parseBulk:日期寫在前面要有效期字樣或年份;位置的口語寫法', () => {
+  const one = s => HK.parseBulk(s, '2026-12-01').items[0];
+  for (const s of ['12/3到期 鮮奶', '效期12/3 鮮奶', '2026/12/3 鮮奶']) assert.deepStrictEqual([one(s).name, one(s).expiry], ['鮮奶', '2026-12-03'], s);
+  assert.equal(one('1/2 高麗菜').name, '1/2 高麗菜');
+  assert.deepStrictEqual([one('肉 冷凍庫').name, one('肉 冷凍庫').location], ['肉', '冷凍']);
+  assert.deepStrictEqual([one('鮮奶 12/5 冰箱').name, one('鮮奶 12/5 冰箱').location], ['鮮奶', '冷藏']);
+  assert.equal(one('感冒藥 @藥櫃').location, '藥箱');
+  assert.equal(one('冰箱除臭劑').name, '冰箱除臭劑');
+});

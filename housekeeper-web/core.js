@@ -926,15 +926,15 @@
     return null;
   }
   // 從行尾取出到期日:「12/3」「12月3號」「115/12/3」(民國)「20261203」,前面可有「有效期限:」,外面可有括號
-  const DATE_LABEL = '(?:有效期限|有效日期|保存期限|賞味期限|到期日|效期|期限|到期|exp(?:iry)?\\.?)';
-  const DATE_TAIL = new RegExp(`^(.*?)\\s*[(\\uff08【]?\\s*(?:${DATE_LABEL}\\s*[:\\uff1a]?\\s*)?(?:(?:民國)?\\s*(?<!\\d)(\\d{4}|1\\d{2})[-/.年])?(?<!\\d)(\\d{1,2})[-/.月](\\d{1,2})[日號]?\\s*(?:前|止|到期)?\\s*[)\\uff09】]?$`, 'i');
+  const DATE_LABEL = '(?:有效期限|有效日期|有效期至|有效期|有效至|保存期限|保存期|保存至|保存到|賞味期限|賞味期|過期日期|過期日|到期日|效期|期限|到期|exp(?:iry)?\\.?)';
+  const DATE_TAIL = new RegExp(`^(.*?)\\s*[(\\uff08【]?\\s*(?:${DATE_LABEL}\\s*[:\\uff1a]?\\s*)?(?:(?:民國)?\\s*(?<!\\d)(\\d{4}|1\\d{2})[-/.年])?(?<!\\d)(\\d{1,2})[-/.月](\\d{1,2})[日號]?\\s*(?:前|止|到期|過期)?\\s*[)\\uff09】]?$`, 'i');
   const DATE_SOLID = new RegExp(`^(.*?)(?:\\s+|${DATE_LABEL}\\s*[:\\uff1a]?\\s*)(20\\d{2})(\\d{2})(\\d{2})$`, 'i');
   // 只標年月(藥品、保養品常見):「2027/05」「2027年5月」「115年5月」,與拍照辨識相同,取該月最後一天
-  const DATE_MONTH = new RegExp(`^(.*?)(?:\\s+|${DATE_LABEL}\\s*[:\\uff1a]?\\s*)(?:(?:民國)?(1\\d{2})年(\\d{1,2})月|(20\\d{2})[-/.年](\\d{1,2})月?)\\s*(?:到期)?$`, 'i');
+  const DATE_MONTH = new RegExp(`^(.*?)(?:\\s+|${DATE_LABEL}\\s*[:\\uff1a]?\\s*)(?:(?:民國)?(1\\d{2})年(\\d{1,2})月|(20\\d{2})[-/.年](\\d{1,2})月?)\\s*(?:到期|過期)?$`, 'i');
   // 口語日期:一定要跟品名隔開(空格或「到期日:」之類的標籤),免得切到品名
-  const DATE_REL = new RegExp(`^(.*?)(?:\\s+|${DATE_LABEL}\\s*[:\\uff1a]?\\s*)(今天|明天|大後天|後天|(\\d{1,3}|[一二兩三四五六七八九十]{1,3})天後)\\s*(?:到期)?$`, 'i');
+  const DATE_REL = new RegExp(`^(.*?)(?:\\s+|${DATE_LABEL}\\s*[:\\uff1a]?\\s*)(今天|明天|大後天|後天|(\\d{1,3}|[一二兩三四五六七八九十]{1,3})天後|(?:還有|剩下|剩)(\\d{1,3}|[一二兩三四五六七八九十]{1,3})天)\\s*(?:到期|過期)?$`, 'i');
   // 星期寫法,同樣要和品名隔開:「週五」=今天起最近的週五;「這週五」=本週(週一起算,可能已過);「下週五」=下一週;「週末」取週六
-  const DATE_WEEK = new RegExp(`^(.*?)(?:\\s+|${DATE_LABEL}\\s*[:\\uff1a]?\\s*)(這|本|下)?(?:個)?(?:(?:週|周|星期|禮拜)([一二三四五六日天])|(週末|周末))\\s*(?:到期)?$`, 'i');
+  const DATE_WEEK = new RegExp(`^(.*?)(?:\\s+|${DATE_LABEL}\\s*[:\\uff1a]?\\s*)(這|本|下)?(?:個)?(?:(?:週|周|星期|禮拜)([一二三四五六日天])|(週末|周末))\\s*(?:到期|過期)?$`, 'i');
   const weekIndex = day => (new Date(parseDay(day)).getUTCDay() + 6) % 7; // 週一=0 … 週日=6
   const weekdayName = day => (parseDay(day) === null ? '' : '一二三四五六日'[weekIndex(day)]);
   function weekDate(prefix, ch, today) {
@@ -943,7 +943,13 @@
     if (!ch) return addDays(today, Math.max(0, to - now)); // 週日打「週末」就是今天
     return addDays(today, prefix ? to - now : (to - now + 7) % 7);
   }
-  const stripLabel = s => s.replace(new RegExp(`\\s*${DATE_LABEL}\\s*[:\\uff1a]?$`, 'i'), '').trim();
+  // 日期前的標籤與分隔符號(「鮮奶 到 12/5」「鮮奶: 12/5」「鮮奶 - 12/5」)不是品名的一部分;數字後的符號保留,交給後面的「認不準就略過」
+  const stripSep = s => s.replace(/(?<=[^\d\s])\s*(?:[:\uff1a\u2192\u2013\u2014-]|->)+$/, '').trim();
+  const stripLabel = s => stripSep(stripSep(s.trim()).replace(new RegExp(`\\s*${DATE_LABEL}\\s*[:\\uff1a]?$`, 'i'), '').replace(/\s+(?:到|至)$/, ''));
+  // 日期寫在品名前面:要有「效期/到期」之類的字或完整年份才認(「1/2 高麗菜」可能是半顆)
+  const LEAD_MD = '(?:(?:20\\d{2}|1\\d{2})[-/.])?\\d{1,2}[-/.月]\\d{1,2}[日號]?';
+  const DATE_LEAD = new RegExp(`^(?:${DATE_LABEL}\\s*[:\\uff1a]?\\s*(${LEAD_MD})|(${LEAD_MD})\\s*(?:到期|過期)|(20\\d{2}[-/.]\\d{1,2}[-/.]\\d{1,2}))\\s+(\\D.*)$`, 'i');
+  const dateLast = s => { const m = DATE_LEAD.exec(s); return m ? `${m[4]} ${m[1] || m[2] || m[3]}` : s; };
   function monthEnd(y, mo) {
     if (!(mo >= 1 && mo <= 12)) return null;
     return `${y}-${pad(mo)}-${pad(new Date(Date.UTC(y, mo, 0)).getUTCDate())}`;
@@ -957,7 +963,7 @@
     const rel = DATE_REL.exec(text);
     if (rel) {
       const name = stripLabel(rel[1]), fixed = { 今天: 0, 明天: 1, 後天: 2, 大後天: 3 }[rel[2]];
-      const days = fixed !== undefined ? fixed : cnNumber(rel[3]);
+      const days = fixed !== undefined ? fixed : cnNumber(rel[3] || rel[4]);
       return name && days >= 0 && days <= 999 && parseDay(today) !== null ? { name, date: addDays(today, days) } : null;
     }
     const wk = DATE_WEEK.exec(text);
@@ -1007,6 +1013,10 @@
     return p && !/[x×*X]\s*\d/.test(p[3]) ? `${p[3]} x${cnNumber(p[1])}` : line;
   }
   // history:以前的物品,同名的沿用上次的類別、位置與保存天數;hints:拍照辨識到的類別(scanHints)
+  // 位置的口語寫法
+  const LOC_ALIAS = { 冷藏室: '冷藏', 冰箱: '冷藏', 冷凍庫: '冷凍', 冷凍室: '冷凍', 櫥櫃: '櫃子', 藥櫃: '藥箱' };
+  const LOC_WORD = ['冷藏室', '冷凍庫', '冷凍室', '冷藏', '冷凍', '冰箱', '常溫', '櫥櫃', '櫃子', '藥櫃', '藥箱'].join('|');
+  const locName = w => LOC_ALIAS[w] || w;
   function parseBulk(text, today, history = [], hints = {}) {
     const unknown = new Set();
     // 分享來的清單裡原本標「估算」的日期,貼回後仍標估算
@@ -1015,21 +1025,25 @@
     for (let raw of parts) {
       raw = raw.replace(/^[\s\-•*·●]*\d+[.)](?!\d)\s*/, '').replace(/^[\s\-•*·●]+/, '').trim(); if (!raw) continue;
       let qty = 1, name = raw, m, given = null, forceLoc = null;
-      const lm = name.match(/\s*[@＠]\s*(冷藏|冷凍|常溫|櫃子|藥箱)\s*/);
-      if (lm) { forceLoc = lm[1]; name = (name.slice(0, lm.index) + ' ' + name.slice(lm.index + lm[0].length)).trim(); }
+      const lm = name.match(new RegExp(`\\s*[@\uff20]\\s*(${LOC_WORD})\\s*`));
+      if (lm) { forceLoc = locName(lm[1]); name = (name.slice(0, lm.index) + ' ' + name.slice(lm.index + lm[0].length)).trim(); }
       // 沒打 @ 但單獨隔開寫了位置(「豆腐 12/3 冷凍」):當作指定位置,否則日期會跟著黏在品名裡
-      const word = !lm && name.match(/\s+(冷藏|冷凍|常溫|櫃子|藥箱)(?=\s|$)/);
-      if (word) { forceLoc = word[1]; name = (name.slice(0, word.index) + name.slice(word.index + word[0].length)).trim(); }
+      const word = !lm && name.match(new RegExp(`\\s+(${LOC_WORD})(?=\\s|$)`));
+      if (word) { forceLoc = locName(word[1]); name = (name.slice(0, word.index) + name.slice(word.index + word[0].length)).trim(); }
       // 日期後面又寫數量(「鮮奶 12/3 x2」「鮮奶 12/3 2瓶」):先把數量拿掉,日期才在結尾
-      name = normalizeCount(name);
+      name = dateLast(normalizeCount(name));
       let counted = false;
       if ((m = name.match(/^(.*?)\s*[x×*X]\s*(\d{1,4})\s*[^\s\d]{0,2}$/)) || (m = name.match(/^(.*?)\s+(\d{1,2})\s*(?:個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根)$/))) { name = m[1]; qty = +m[2]; counted = true; }
-      const dated = splitDate(name, today);
+      let dated = splitDate(name, today);
       if (dated) { name = dated.name; given = dated.date; }
       if (!counted && (m = name.match(/^(.*?)\s*[x×*X]\s*(\d{1,4})\s*[^\s\d]{0,2}$/))) { name = m[1]; qty = +m[2]; counted = true; }
       // 緊接在英文字母後、又沒有單位的數字是品名的一部分(維他命B12、輔酵素Q10),不是數量
-      if (!counted && (m = name.match(/^(.*?\D)\s*(\d{1,2})\s*(個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根)?$/)) && (m[3] || !/[A-Za-z]\d+$/.test(name))) { name = m[1]; qty = +m[2]; }
-      name = name.trim();
+      if (!counted && (m = name.match(/^(.*?\D)\s*(\d{1,2})\s*(個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根)?$/)) && (m[3] || !/[A-Za-z]\d+$/.test(name))) {
+        name = m[1].trim(); qty = +m[2];
+        // 「鮮奶 12/5 2」(試算表貼上常見):拿掉數量後日期才在結尾
+        if (!dated && (dated = splitDate(name, today))) { name = dated.name; given = dated.date; }
+      }
+      name = name.trim().replace(/(?<=[^\d\s])\s*[:\uff1a]$/, '');
       if (!name || /[\d]\s*[\/.\-:]\s*$|[\/.\-:]$/.test(name) || name.length > 40 || !(qty >= 1 && qty <= 99)) { skipped.push(raw); continue; }
       // 同名但到期日或指定的存放位置不同,是兩批東西,分開記(併在一起會弄丟其中一個日期)
       const key = [name.replace(/\s+/g, '').toLowerCase(), given || '', forceLoc || ''].join('|'), prev = map.get(key);
