@@ -1537,3 +1537,11 @@ test('guessCategory:乾貨、烈酒、橙汁、春捲皮、納豆', () => {
   assert.equal(g('杏仁豆腐'), '蔬菜/冷藏/5');
   assert.equal(g('海帶'), '蔬菜/冷藏/');
 });
+
+test('guessCategory:馬芬、杏仁奶、豆奶', () => {
+  const g = n => { const r = HK.guessCategory(n); return r && `${r.category}/${r.location}/${r.days || ''}`; };
+  assert.equal(g('馬芬'), '其他/常溫/4');
+  assert.equal(g('瑪芬蛋糕') && g('瑪芬'), '其他/常溫/4');
+  assert.equal(g('杏仁奶'), '飲料/常溫/');
+  assert.equal(g('杏仁粉'), '其他/常溫/');
+});
