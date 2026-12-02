@@ -759,6 +759,11 @@ test('guessCategory:台灣常見品名不被單一字誤判', () => {
   for (const n of ['藥燉排骨', '藥膳雞']) assert.equal(g(n), '肉類/冷藏', n);
   for (const n of ['肉鬆', '魚鬆', '豬肉乾', '芒果乾', '蝦味先', '牛奶糖', '鳳梨酥', '蛋捲']) assert.equal(g(n), '其他/常溫', n);
   assert.equal(g('蘋果汁'), '飲料/常溫');
+  assert.equal(g('碘酒'), '藥品/藥箱');
+  for (const n of ['乳清蛋白', '能量棒']) assert.equal(g(n), '其他/常溫', n);
+  for (const n of ['羊奶', '鮮乳']) assert.equal(g(n), '乳製品/冷藏', n);
+  assert.equal(g('文旦'), '水果/冷藏');
+  assert.equal(g('羊肉片'), '肉類/冷藏');
   assert.equal(g('魚油'), '藥品/藥箱');
   assert.equal(HK.guessCategory('茶葉蛋').days, 3);
   assert.equal(HK.guessCategory('雞蛋').days, 21);
