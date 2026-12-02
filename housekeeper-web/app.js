@@ -146,7 +146,7 @@
     $('todayLine').textContent = `${now.getMonth() + 1} 月 ${now.getDate()} 日 星期${'日一二三四五六'[now.getDay()]}` + (first && firstDays <= 3 ? ` ・ ${firstDays < 0 ? `「${first.name}」已過期，請檢查` : `先用掉「${first.name}」`}` : '');
     // 摘要
     const s = HK.summarize(state.items, t), stats = $('stats'); stats.textContent = '';
-    for (const k of ['expired', 'urgent', 'soon', 'ok']) { const d = el('button', 'stat ' + k); d.type = 'button'; d.setAttribute('aria-pressed', String(stFilter === k)); d.setAttribute('aria-label', `${STATUS_LABEL[k]} ${s[k]} 項，點一下只看這類`); d.append(el('b', '', String(s[k])), el('span', '', STATUS_LABEL[k])); d.dataset.fk = 'stat:' + k; d.onclick = () => { stFilter = stFilter === k ? '' : k; render(); }; stats.append(d); }
+    for (const k of ['expired', 'urgent', 'soon', 'ok']) { const d = el('button', 'stat ' + k); d.type = 'button'; d.setAttribute('aria-pressed', String(stFilter === k)); d.setAttribute('aria-label', `${s[k]}${STATUS_LABEL[k]}，點一下只看這類`); d.append(el('b', '', String(s[k])), el('span', '', STATUS_LABEL[k])); d.dataset.fk = 'stat:' + k; d.onclick = () => { stFilter = stFilter === k ? '' : k; render(); }; stats.append(d); }
     try { document.title = HK.titleFor(s); } catch (e) {}
     // 提醒橫幅:已過期,或在「提醒天數」內
     const need = active.filter(i => HK.daysLeft(i.expiry, t) <= state.settings.reminderDays), bad = active.filter(i => HK.daysLeft(i.expiry, t) < 0).length;
