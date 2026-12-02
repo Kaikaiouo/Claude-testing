@@ -1518,3 +1518,17 @@ test('photoResize:只有超過上限的照片才縮', () => {
   assert.deepStrictEqual(HK.photoResize(1500, 1000, 25e6), { width: 1500, height: 1000 });
   assert.strictEqual(HK.photoResize(0, 0, 25e6), null);
 });
+
+test('guessCategory:乾貨、烈酒、橙汁、春捲皮、納豆', () => {
+  const g = n => { const r = HK.guessCategory(n); return r && `${r.category}/${r.location}/${r.days || ''}`; };
+  for (const n of ['筍乾', '昆布', '米餅', '杏仁粉', '杏仁片']) assert.equal(g(n), '其他/常溫/', n);
+  for (const n of ['威士忌', '伏特加', '琴酒']) assert.equal(g(n), '飲料/常溫/', n);
+  assert.equal(g('柳橙汁'), '飲料/常溫/');
+  assert.equal(g('柳橙'), '水果/冷藏/');
+  assert.equal(g('春捲皮'), '其他/冷藏/5');
+  assert.equal(g('納豆'), '其他/冷藏/14');
+  // 反例:竹筍、杏仁豆腐、海帶不受乾貨規則影響
+  assert.equal(g('竹筍'), '蔬菜/冷藏/');
+  assert.equal(g('杏仁豆腐'), '蔬菜/冷藏/5');
+  assert.equal(g('海帶'), '蔬菜/冷藏/');
+});
