@@ -745,7 +745,7 @@
 
   // 編輯既有物品時拍照:只更新包裝上讀得到的日期;名稱、數量、位置等照舊,估算值不蓋掉原本的到期日。
   // 回傳 { set: 要改的表單欄位, message }
-  function scanFill(old, r) {
+  function scanFill(old, r, today = todayStr()) {
     const set = {};
     if (r.mfg) set.mfg = r.mfg;
     const other = r.name && r.name !== old.name ? `照片認出的是「${r.name}」，名稱沒有更動。` : '';
@@ -756,9 +756,9 @@
     if (!r.readDate) return done('看不到包裝上的到期日，原本的到期日沒有更動。');
     const frozen = !!old.locationBeforeFreeze;
     // 開封、冷凍後的到期日是另外算的:包裝日期不能把它往後延,冷凍中也不能縮短
-    if (r.expiry !== old.expiry && (frozen || (old.openedAt && r.expiry > old.expiry))) return done(`包裝日期是 ${r.expiry}，但這項${frozen ? '已冷凍' : '已開封'}，到期日維持原樣。`);
+    if (r.expiry !== old.expiry && (frozen || (old.openedAt && r.expiry > old.expiry))) return done(`包裝日期是 ${shortDay(r.expiry, today)}，但這項${frozen ? '已冷凍' : '已開封'}，到期日維持原樣。`);
     set.expiry = r.expiry; set.estimated = false;
-    return done(r.expiry === old.expiry ? '包裝日期和原本的到期日一樣。' : `到期日已改成包裝上的 ${r.expiry}，按儲存才會生效。`);
+    return done(r.expiry === old.expiry ? '包裝日期和原本的到期日一樣。' : `到期日已改成包裝上的 ${shortDay(r.expiry, today)}，按儲存才會生效。`);
   }
 
   // Claude 呼叫失敗時給使用者看的話。task:'scan' 拍照、'recipe' 想菜色。

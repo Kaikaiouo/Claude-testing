@@ -1484,6 +1484,9 @@ test('scanFill:編輯時拍照只更新讀得到的日期', () => {
   assert.deepStrictEqual(none.set, {});
   assert.match(none.message, /沒有更動/);
   assert.match(HK.scanFill(old, r({ name: '優格' })).message, /認出的是「優格」/);
+  // 訊息裡的日期和清單同一種寫法(跨年才帶年份)
+  assert.match(HK.scanFill(old, r(), '2026-12-03').message, /包裝上的 12\/9/);
+  assert.match(HK.scanFill(old, r({ expiry: '2027-01-05' }), '2026-12-03').message, /包裝上的 2027\/1\/5/);
   const opened = Object.assign({}, old, { openedAt: '2026-12-01' });
   assert.deepStrictEqual(HK.scanFill(opened, r()).set, {});
   assert.equal(HK.scanFill(opened, r({ expiry: '2026-12-03' })).set.expiry, '2026-12-03');

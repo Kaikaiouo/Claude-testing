@@ -214,6 +214,10 @@
   const addBtn = () => [$('addWide'), $('fab')].find(b => getComputedStyle(b).display !== 'none');
   const focusLost = () => !document.activeElement || document.activeElement === document.body;
   function render() {
+    // 一件物品都沒有(第一次使用、全刪光):摘要、搜尋、位置列沒有東西可看,收起來並清掉篩選
+    const blank = !state.items.length;
+    if (blank) { locFilter = query = stFilter = dayFilter = ''; $('search').value = ''; }
+    for (const e of [$('stats'), $('search').parentNode, $('chips')]) e.hidden = blank;
     const at = rowFocus(), fk = at ? '' : focusKey();
     // 焦點在橫幅或「已處理」下方的按鈕上:按完按鈕可能就沒了,要另找地方放
     const inExtra = !!(document.activeElement && document.activeElement.closest('#banner, #histMore'));
@@ -576,7 +580,7 @@
     const row = $('openedRow'), b = $('fOpen'), m = $('openedMsg');
     const it = editing, od = HK.okOpenDays($('fOpenDays').value), many = !!it && it.quantity > 1, n = it && HK.openedDays(it.category, it.location, od); row.hidden = !it || it.done || !(it.openedAt || n);
     if (row.hidden) return;
-    if (it.openedAt) { b.textContent = '復原開封'; m.textContent = `${it.openedAt} 開封`; }
+    if (it.openedAt) { b.textContent = '復原開封'; m.textContent = `${HK.shortDay(it.openedAt, today())} 開封`; }
     else { b.textContent = many ? '開封 1 個' : '已開封：縮短到期日'; m.textContent = `開封後約 ${n} 天內吃完${od ? '（你設定的天數）' : '（保守估計，以包裝為準）'}${many ? '，其餘的到期日不變' : ''}`; }
   }
   // 快用完但還沒用完,或事後想補買:不必先按「用完」就能放進購物清單。只加入清單,不動表單內容
@@ -609,7 +613,7 @@
     if (undo) { replaceItem(it, HK.unfreezeItem(it)); commit(); return; }
     const r = HK.freezeItem(it, today()); if (!r) { commit(); snack(`已儲存「${it.name}」`); return; }
     replaceItem(it, r.item); commit();
-    snack(`「${it.name}」移到冷凍，到期日改為 ${it.expiry}（估算）`, '復原', () => { replaceItem(it, HK.unfreezeItem(it)); commit(); });
+    snack(`「${it.name}」移到冷凍，到期日改為 ${HK.shortDay(it.expiry, today())}（估算）`, '復原', () => { replaceItem(it, HK.unfreezeItem(it)); commit(); });
   };
   $('fOpenDays').oninput = syncOpened;
   $('fOpen').onclick = () => {
@@ -622,10 +626,10 @@
     const r = HK.openOne(it, today()); if (!r) return false;
     if (!r.rest) {
       replaceItem(it, r.opened); commit();
-      snack(r.changed ? `「${it.name}」開封，到期日改為 ${it.expiry}` : `「${it.name}」已標示開封，原到期日更早，不變`, '復原', () => { replaceItem(it, HK.unopenItem(it)); commit(); });
+      snack(r.changed ? `「${it.name}」開封，到期日改為 ${HK.shortDay(it.expiry, today())}` : `「${it.name}」已標示開封，原到期日更早，不變`, '復原', () => { replaceItem(it, HK.unopenItem(it)); commit(); });
     } else {
       replaceItem(it, r.rest); state.items.push(r.opened); commit();
-      snack(`「${it.name}」開封 1 個（${r.opened.expiry} 到期），其餘 ${it.quantity} 個不變`, '復原', () => {
+      snack(`「${it.name}」開封 1 個（${HK.shortDay(r.opened.expiry, today())} 到期），其餘 ${it.quantity} 個不變`, '復原', () => {
         const o = state.items.find(x => x.id === r.opened.id); if (!o || o.done) return;
         state.items = HK.removeItem(state.items, o.id); it.quantity = Math.min(99, it.quantity + 1); commit();
       });
@@ -685,7 +689,7 @@
       const r = HK.parseScan(raw, today(), state.items);
       if (!r) { msg.textContent = '沒有認出品名，請手動輸入。'; return; }
       if (editing) {
-        const f = HK.scanFill(editing, r);
+        const f = HK.scanFill(editing, r, today());
         if (f.set.mfg) $('fMfg').value = f.set.mfg;
         if (f.set.expiry) { $('fExpiry').value = f.set.expiry; $('fEst').checked = f.set.estimated; syncOpened(); }
         msg.textContent = f.message; return;
@@ -813,7 +817,7 @@
       if (dw.length && $('fSave').dataset.dateOk !== key) { formError(dw.join('、') + '。確定的話再按一次儲存。'); $('fSave').dataset.dateOk = key; return; } }
     if (!editing && $('fSave').dataset.dupOk !== r.item.name + '|' + r.item.location) {
       const dup = HK.findDuplicate(state.items, r.item.name, r.item.location);
-      if (dup) { formError(`「${dup.name}」已在${dup.location}（${dup.expiry} 到期）。若是另一批，再按一次儲存。`); $('fSave').dataset.dupOk = r.item.name + '|' + r.item.location; return; }
+      if (dup) { formError(`「${dup.name}」已在${dup.location}（${HK.shortDay(dup.expiry, today())} 到期）。若是另一批，再按一次儲存。`); $('fSave').dataset.dupOk = r.item.name + '|' + r.item.location; return; }
     }
     $('fSave').dataset.dupOk = '';
     const added = !editing;
@@ -1013,7 +1017,7 @@
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.target, typing = t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable);
     if (typing || document.querySelector('.sheetwrap:not([hidden])')) return;
-    if (e.key === '/') { e.preventDefault(); $('search').focus(); }
+    if (e.key === '/' && state.items.length) { e.preventDefault(); $('search').focus(); }
     else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); openForm(null); }
   });
   let countTimer = null;

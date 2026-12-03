@@ -243,9 +243,9 @@
   </div>
   <div class="field"><label for="fExpiry">到期日</label><input id="fExpiry" type="date">
     <div class="quick" id="quick"></div>
+    <label class="check"><input id="fEst" type="checkbox">到期日是估算值（包裝沒有標示）</label>
     <div class="opened" id="freezeRow" hidden><button type="button" id="fFreeze">移到冷凍保存</button><span id="freezeMsg" class="note"></span></div>
     <div class="opened" id="openedRow" hidden><button type="button" id="fOpen">已開封：縮短到期日</button><span id="openedMsg" class="note"></span></div>
-    <label class="check"><input id="fEst" type="checkbox">到期日是估算值（包裝沒有標示）</label>
   </div>
   <div class="field"><label for="fOpenDays">開封後幾天內吃完（可空）</label><input id="fOpenDays" type="number" min="1" max="365" inputmode="numeric" placeholder="例如保久乳填 7；空白依類別估算"></div>
   <div class="field"><label for="fNotes">備註</label><textarea id="fNotes" rows="2" maxlength="300"></textarea></div>
@@ -292,7 +292,7 @@
   <h2 id="setTitle">設定</h2>
   <div class="two">
     <div class="field"><label for="sDays">到期前幾天提醒</label><input id="sDays" type="number" min="0" max="60" inputmode="numeric"></div>
-    <div class="field"><label for="sHour">提醒時間（整點）</label><select id="sHour"></select></div>
+    <div class="field"><label for="sHour">行事曆提醒時間</label><select id="sHour"></select></div>
   </div>
   <p class="note">網頁版無法像 App 一樣在背景推播。這裡改用兩種方式：打開頁面時上方會顯示需要處理的物品；也可以匯出行事曆檔，匯入 iPhone 或 Google 行事曆後由行事曆提醒（部分環境不開放下載行事曆檔）。</p>
   <div class="field"><button id="sExport">匯出到期提醒行事曆（.ics）</button><div class="note" id="exportMsg" role="status"></div></div>
