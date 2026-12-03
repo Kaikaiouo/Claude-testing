@@ -1424,6 +1424,24 @@ test('介面文案:中文旁邊用全形標點', () => {
     HK.syncText(false, 10), HK.syncText(true, 300000), HK.saveErrorText('cancelled'),
     HK.expiringText([HK.makeItem({ name: '鮮奶', category: '乳製品', location: '冷藏', quantity: 1, purchase: '2026-12-01', expiry: '2026-12-03' }, '2026-12-01').item], '2026-12-01')];
   for (const s of shown) assert.ok(!bad.test(s), s);
+  // app.js 裡含中文的字串(含樣板);${…} 當成一個中文字,拼接用的單獨半形括號也算
+  for (const line of read('app.js').split('\n').filter(l => !/^\s*\/\//.test(l))) {
+    for (const m of line.split(' // ')[0].matchAll(/'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g)) {
+      const s = m[0].slice(1, -1).replace(/\$\{[^{}]*\}/g, '中');
+      if (/[\u4e00-\u9fff]/.test(m[0].replace(/\$\{[^{}]*\}/g, ''))) assert.ok(!bad.test(s), s);
+      assert.ok(!/^[()]$/.test(s), line.trim().slice(0, 120));
+    }
+  }
+});
+
+test('手動打到期日:取消估算勾選,改回原值恢復;親手勾過的不動', () => {
+  const est = { value: '2026-12-10', estimated: true };
+  assert.equal(HK.estAfterTyping(est, '2026-12-20'), false);
+  assert.equal(HK.estAfterTyping(est, ''), false);
+  assert.equal(HK.estAfterTyping(est, '2026-12-10'), true);
+  assert.equal(HK.estAfterTyping({ value: '', estimated: false }, '2026-12-20'), false);
+  assert.equal(HK.estAfterTyping({ value: '', estimated: true, manual: true }, '2026-12-20'), true);
+  assert.equal(HK.estAfterTyping({ value: '2026-12-10', estimated: false, manual: true }, '2026-12-20'), false);
 });
 
 test('parseBulk:標籤、分隔符號、「過期」結尾與剩幾天都讀得到日期,品名不帶雜字', () => {

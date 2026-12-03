@@ -392,7 +392,7 @@
     if (!list.length) body.append(el('p', 'note', '清單是空的。東西用完時按「加入購物清單」，或在下面直接輸入要買的東西。'));
     else {
       for (const g of HK.groupShopping(state.shopping)) {
-      body.append(el('h3', 'shopgrp', `${g.category}(${g.pending ? g.pending + ' 待買' : '都買好了'})`));
+      body.append(el('h3', 'shopgrp', `${g.category}\uff08${g.pending ? g.pending + ' 待買' : '都買好了'}\uff09`));
       const ul = el('ul', 'list shoplist');
       for (const x of g.items) {
         const li = el('li', 'row shoprow' + (x.bought ? ' bought' : '')), lab = el('label', 'shopname'), cb = el('input'); cb.type = 'checkbox'; cb.checked = x.bought; cb.dataset.fk = 'shop:' + x.id;
@@ -411,12 +411,14 @@
       }
       body.append(ul);
       }
-      if (list.some(x => !x.bought)) { const cp = el('button', '', '複製待買清單'); cp.type = 'button'; cp.onclick = () => copyText(HK.shoppingText(state.shopping), '購物清單'); const w0 = el('div', 'btns'); w0.append(cp); body.append(w0); }
+      const bar = el('div', 'btns'); // 清單層級的動作排成一列,放不下再換行
+      if (list.some(x => !x.bought)) { const cp = el('button', '', '複製待買清單'); cp.type = 'button'; cp.onclick = () => copyText(HK.shoppingText(state.shopping), '購物清單'); bar.append(cp); }
+      if (list.some(x => x.bought)) { const c = el('button', '', '清除已買的'); c.type = 'button'; c.onclick = () => { const r = HK.removeShopping(state.shopping, x => x.bought); state.shopping = r.shopping; commit(); showShop(); snack(`已清除 ${r.removed.length} 項已買的`, '復原', () => { state.shopping = HK.restoreShopping(state.shopping, r.removed); commit(); refreshShop(); }); }; bar.append(c); }
       if (list.some(x => x.bought)) { const ab = el('button', 'primary', `已買的全部放入清單（${list.filter(x => x.bought).length}）`); ab.type = 'button'; ab.title = '到期日依上次紀錄或品名估算，之後可再編輯';
         ab.onclick = () => { const r = HK.shopBoughtToItems(state.shopping, today(), state.items); if (!r.items.length) return; const prevShop = state.shopping; state.items.push(...r.items); state.shopping = r.shopping; commit(); showShop(); render();
           snack(HK.shopPutText(r.items.length, r.rough), '復原', () => { const ids = new Set(r.items.map(i => i.id)); state.items = state.items.filter(i => !ids.has(i.id)); state.shopping = HK.restoreShopping(state.shopping, r.moved.map(x => ({ item: x, idx: prevShop.indexOf(x) }))); commit(); refreshShop(); }); };
-        const wa = el('div', 'btns'); wa.append(ab); body.append(wa); }
-      if (list.some(x => x.bought)) { const c = el('button', '', '清除已買的'); c.type = 'button'; c.onclick = () => { const r = HK.removeShopping(state.shopping, x => x.bought); state.shopping = r.shopping; commit(); showShop(); snack(`已清除 ${r.removed.length} 項已買的`, '復原', () => { state.shopping = HK.restoreShopping(state.shopping, r.removed); commit(); refreshShop(); }); }; const w = el('div', 'btns'); w.append(c); body.append(w); }
+        bar.append(ab); }
+      if (bar.children.length) body.append(bar);
     }
     $('shopWrap').hidden = false;
     refocus(fk);
@@ -492,7 +494,7 @@
   let autoExp = '', autoOpen = '', autoPlaced = false;
   function openForm(item, pre) {
     autoExp = pre ? pre.expiry : ''; autoOpen = pre && pre.openDays ? String(pre.openDays) : ''; autoPlaced = false;
-    catTouched = false; editing = item; $('fSave').dataset.dupOk = ''; $('fSave').dataset.dateOk = ''; $('scanThumb').hidden = true; if (!pre) shopFrom = null; $('formErrs').textContent = ''; $('formTitle').textContent = item ? '編輯物品' : '新增物品';
+    estPicked = dateBefore = null; catTouched = false; editing = item; $('fSave').dataset.dupOk = ''; $('fSave').dataset.dateOk = ''; $('scanThumb').hidden = true; if (!pre) shopFrom = null; $('formErrs').textContent = ''; $('formTitle').textContent = item ? '編輯物品' : '新增物品';
     $('fName').value = item ? item.name : ''; $('fCat').value = item ? item.category : HK.CATEGORIES[0]; $('fQty').value = item ? item.quantity : 1;
     $('fLoc').value = item ? item.location : '冷藏'; $('fTemp').value = item ? (item.tempC === null ? '' : item.tempC) : 4;
     $('fPurchase').value = item ? item.purchase : today(); $('fMfg').value = item && item.mfg ? item.mfg : '';
@@ -539,7 +541,19 @@
   }
   for (const id of ['fCat', 'fLoc']) $(id).addEventListener('change', () => { autoPlaced = false; reestimate(); });
   $('fPurchase').addEventListener('change', reestimate);
-  $('fExpiry').addEventListener('input', () => { autoExp = ''; });
+  // 自己打到期日(多半照著包裝):取消「估算值」勾選。使用者親手勾過的就不動
+  // estPicked:親手勾選當下的到期日(null 表示沒動過);之後程式換了估算日期就不再算數
+  let estPicked = null, dateBefore = null;
+  const snapDate = () => { const value = $('fExpiry').value; dateBefore = { value, estimated: $('fEst').checked, manual: estPicked === value }; };
+  $('fEst').addEventListener('change', () => { estPicked = $('fExpiry').value; });
+  $('fExpiry').addEventListener('focus', snapDate);
+  $('fExpiry').addEventListener('blur', () => { dateBefore = null; });
+  $('fExpiry').addEventListener('input', () => {
+    autoExp = '';
+    if (!dateBefore) return;
+    $('fEst').checked = HK.estAfterTyping(dateBefore, $('fExpiry').value);
+    if (dateBefore.manual) estPicked = $('fExpiry').value;
+  });
   function syncOpened() {
     const row = $('openedRow'), b = $('fOpen'), m = $('openedMsg');
     const it = editing, od = HK.okOpenDays($('fOpenDays').value), many = !!it && it.quantity > 1, n = it && HK.openedDays(it.category, it.location, od); row.hidden = !it || it.done || !(it.openedAt || n);
@@ -910,7 +924,7 @@
           r.append(el('span', '', w.weeksAgo ? w.weeksAgo + ' 週前' : '本週'), sw, el('em', '', String(n)));
           r.title = `吃完/用完 ${w.used} 項、過期才處理 ${w.wasted} 項`; wk.append(r);
         }
-        wk.setAttribute('role', 'img'); wk.setAttribute('aria-label', '最近 4 週處理數量：' + s.weeks.map(w => (w.weeksAgo ? w.weeksAgo + ' 週前' : '本週') + ' ' + (w.used + w.wasted) + ' 項（過期 ' + w.wasted + ')').join('、'));
+        wk.setAttribute('role', 'img'); wk.setAttribute('aria-label', '最近 4 週處理數量：' + s.weeks.map(w => (w.weeksAgo ? w.weeksAgo + ' 週前' : '本週') + ' ' + (w.used + w.wasted) + ' 項（過期 ' + w.wasted + '\uff09').join('、'));
         body.append(wk);
         const lg = el('p', 'note legend'); lg.innerHTML = '<span class="dot"></span>到期前處理 <span class="dot w"></span>過期才處理'; body.append(lg);
       }
@@ -925,7 +939,7 @@
         body.append(el('h2', '', '未來 14 天到期'));
         const strip = el('div', 'upstrip'), um = Math.max(...up.days.map(d => d.count));
         strip.setAttribute('role', 'group'); /* 裡面有按鈕,用 img 會讓螢幕報讀看不到它們 */ strip.setAttribute('aria-label', '未來 14 天每日到期數：' + up.days.filter(d => d.count).map(d => `${HK.shortDay(d.date, today())} ${d.count} 項`).join('、'));
-        up.days.forEach((d, k) => { const col = el(d.count ? 'button' : 'div', 'upcol' + (k === 0 ? ' today' : '')), b = el('i'); if (d.count) { col.type = 'button'; col.setAttribute('aria-label', `${HK.shortDay(d.date, today())} 到期 ${d.count} 項，點一下只看這天`); col.onclick = () => { dayFilter = d.date; lastFocus.delete($('statWrap')); $('statWrap').hidden = true; render(); const x = byKey('bn:dayx'); if (x) x.focus(); }; } b.style.height = d.count ? Math.max(8, d.count / um * 56) + 'px' : '2px'; b.title = `${HK.shortDay(d.date, today())}：${d.count} 項` + (d.names.length ? '(' + d.names.slice(0, 5).join('、') + ')' : ''); col.append(el('em', '', d.count ? String(d.count) : ''), b, el('span', '', String(+d.date.slice(8)))); strip.append(col); });
+        up.days.forEach((d, k) => { const col = el(d.count ? 'button' : 'div', 'upcol' + (k === 0 ? ' today' : '')), b = el('i'); if (d.count) { col.type = 'button'; col.setAttribute('aria-label', `${HK.shortDay(d.date, today())} 到期 ${d.count} 項，點一下只看這天`); col.onclick = () => { dayFilter = d.date; lastFocus.delete($('statWrap')); $('statWrap').hidden = true; render(); const x = byKey('bn:dayx'); if (x) x.focus(); }; } b.style.height = d.count ? Math.max(8, d.count / um * 56) + 'px' : '2px'; b.title = `${HK.shortDay(d.date, today())}：${d.count} 項` + (d.names.length ? '\uff08' + d.names.slice(0, 5).join('、') + '\uff09' : ''); col.append(el('em', '', d.count ? String(d.count) : ''), b, el('span', '', String(+d.date.slice(8)))); strip.append(col); });
         body.append(strip);
         body.append(el('p', 'note', '數字是當天到期的件數，最左邊是今天，點一下可在清單只看那天。' + (up.overdue ? `另有 ${up.overdue} 項已過期。` : '')));
       }
