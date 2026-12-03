@@ -323,10 +323,19 @@
   const CLOUD_LIMIT = 256 * 1024;
   const cloudBytes = state => new TextEncoder().encode(JSON.stringify(state)).length;
   const cloudLevel = bytes => (bytes > CLOUD_LIMIT ? 'over' : bytes > CLOUD_LIMIT * 0.8 ? 'near' : 'ok');
-  function syncText(ok, bytes) {
+  function syncText(ok, bytes, retrying = false) {
     const level = cloudLevel(bytes);
     if (ok) return level === 'ok' ? '已同步到雲端' : '已同步到雲端，但容量快滿了：建議備份後清除舊的「已處理」紀錄';
-    return level === 'over' ? '資料太多，雲端存不下（仍保存在這個裝置）：請備份後清除舊的「已處理」紀錄' : '雲端同步失敗，資料仍保存在這個裝置';
+    if (level === 'over') return '資料太多，雲端存不下（仍保存在這個裝置）：請備份後清除舊的「已處理」紀錄';
+    return '雲端同步失敗，資料仍保存在這個裝置' + (retrying ? '，稍後自動重試' : '');
+  }
+  // 雲端失敗後隔多久自動再試(毫秒);null 表示不排程。依 db 的錯誤碼:寫法/容量/權限問題重試也不會成功,
+  // 其他(含未知代碼)視為暫時性;連續失敗拉長間隔,試完後等使用者回到頁面或恢復連線
+  const SYNC_FINAL = ['invalid_argument', 'transform_error', 'quota_exceeded', 'revoked', 'not_granted', 'capability_disabled', 'capability_removed'];
+  const SYNC_WAITS = [3000, 30000, 120000, 300000];
+  function syncRetryDelay(code, attempt, jitter = Math.random()) {
+    if (SYNC_FINAL.includes(code) || !(attempt >= 0 && attempt < SYNC_WAITS.length)) return null;
+    return SYNC_WAITS[attempt] + Math.round(jitter * 2000);
   }
 
   // ---- iCalendar 匯出:每個未處理物品一個全天事件 + 提前提醒 ----
@@ -1257,7 +1266,7 @@ ${lines}
     return { days, overdue, later };
   }
 
-  const api = { photoResize, unreadDateText, scanFill, aiError, pasteToLine, weekdayName, pendingOnList, stockedHits, stockedText, reopenItem, doneMark, finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, sameContent, mergeStates, syncPlan, nextStamp, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, parseShopInput, addShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanHints, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
+  const api = { photoResize, unreadDateText, scanFill, aiError, pasteToLine, weekdayName, pendingOnList, stockedHits, stockedText, reopenItem, doneMark, finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, syncRetryDelay, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, sameContent, mergeStates, syncPlan, nextStamp, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, parseShopInput, addShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanHints, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.HK = api;
 })();

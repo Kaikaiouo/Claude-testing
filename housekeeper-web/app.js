@@ -32,6 +32,20 @@
   }
 
   function setSync(t) { syncMsg = t; $('sync').textContent = t; }
+  // 失敗後的自動重試:上傳失敗重傳;監聽被終止就重新訂閱(官方型別:終止後只有重新訂閱能恢復)
+  let attempt = 0, retryTimer = null, listening = false, gone = false, slow = null;
+  function scheduleRetry(code) {
+    clearTimeout(retryTimer);
+    const wait = HK.syncRetryDelay(code, attempt);
+    if (wait === null) return false;
+    attempt++; retryTimer = setTimeout(retryCloud, wait); return true;
+  }
+  function retryCloud() {
+    clearTimeout(retryTimer);
+    if (!cloudDoc) return;
+    if (!listening && !gone) listen();
+    if (failed) { dirty = true; flush(); }
+  }
   function commit() {
     state.updatedAt = HK.nextStamp(state.updatedAt); saveLocal(); render();
     if (!ready) edited = true;
@@ -67,8 +81,8 @@
         await cloudDoc.set(doc); setBase(doc);
         if (!HK.sameContent(state, doc)) dirty = true; // 寫入途中又有變更
       }
-      failed = false; setSync(HK.syncText(true, bytes));
-    } catch (e) { failed = true; dirty = false; setSync(HK.syncText(false, bytes)); }
+      failed = false; attempt = 0; clearTimeout(retryTimer); setSync(HK.syncText(true, bytes));
+    } catch (e) { failed = true; dirty = false; setSync(HK.syncText(false, bytes, scheduleRetry(e && e.code))); }
     writing = false; if (dirty) flush();
   }
   async function initCloud() {
@@ -79,14 +93,25 @@
       if (!db || !uid) return;
       cloud = db; cloudDoc = db.collection('data/users/' + uid).doc('state');
       base = loadBase();
-      cloudDoc.onSnapshot(snap => {
-        // 快取或自己尚未確認的寫入都不能當成雲端現況
-        if (snap.metadata && (snap.metadata.hasPendingWrites || snap.metadata.fromCache)) return;
-        if (absorb(snap.exists ? snap.data() : null)) { dirty = true; flush(); }
-        else if (dirty) flush();
-        else if (!failed) setSync(HK.syncText(true, HK.cloudBytes(state))); // 上傳失敗的訊息要留著
-      }, () => setSync('雲端不可用，資料保存在這個裝置'));
+      listen();
     } catch (e) { /* 沒有雲端:維持本機模式 */ }
+  }
+  function listen() {
+    listening = true;
+    // 連不上時監聽可能一直沒有回應也不報錯:10 秒後先講清楚,監聽留著
+    clearTimeout(slow); slow = setTimeout(() => setSync('還連不上雲端，資料先存在這個裝置'), 10000);
+    cloudDoc.onSnapshot(snap => {
+      // 快取或自己尚未確認的寫入都不能當成雲端現況
+      if (snap.metadata && (snap.metadata.hasPendingWrites || snap.metadata.fromCache)) return;
+      clearTimeout(slow);
+      if (absorb(snap.exists ? snap.data() : null)) { dirty = true; flush(); }
+      else if (dirty) flush();
+      else if (!failed) { attempt = 0; setSync(HK.syncText(true, HK.cloudBytes(state))); } // 上傳失敗的訊息要留著
+    }, e => {
+      clearTimeout(slow); listening = false;
+      gone = HK.syncRetryDelay(e && e.code, 0) === null; // 權限被收回之類:不再訂閱
+      setSync(scheduleRetry(e && e.code) ? '雲端暫時連不上，資料保存在這個裝置，稍後自動重試' : '雲端不可用，資料保存在這個裝置');
+    });
   }
 
   // 同一裝置的另一個分頁改了資料:跟上,免得這個分頁下次儲存把對方的變更整包蓋掉
@@ -969,8 +994,10 @@
   const refreshDay = () => { if (renderedDay !== today()) render(); };
   setInterval(refreshDay, 60000);
   // 切到背景前立刻上傳尚未送出的變更;連線恢復時重試失敗的上傳
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshDay(); else if (dirty) { clearTimeout(timer); flush(); } });
-  window.addEventListener('online', () => { if (failed) { dirty = true; flush(); } });
+  // 回到頁面或恢復連線:自動重試的次數歸零,馬上再試
+  const comeBack = () => { if (failed || (cloudDoc && !listening && !gone)) { attempt = 0; retryCloud(); } };
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { refreshDay(); comeBack(); } else if (dirty) { clearTimeout(timer); flush(); } });
+  window.addEventListener('online', comeBack);
   window.__hk = { state: () => state, commit };
   render(); initCloud(); initScan();
 })();

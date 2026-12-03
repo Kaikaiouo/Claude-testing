@@ -1597,3 +1597,14 @@ test('nextStamp:時鐘落後時仍遞增', () => {
   assert.strictEqual(HK.nextStamp(1000, 500), 1001);
   assert.strictEqual(HK.nextStamp(10, 500), 500);
 });
+
+test('雲端重試:暫時性錯誤拉長間隔重試,寫法/容量/權限問題不重試', () => {
+  assert.strictEqual(HK.syncRetryDelay('unavailable', 0, 0), 3000);
+  assert.strictEqual(HK.syncRetryDelay(undefined, 1, 0), 30000);
+  assert.strictEqual(HK.syncRetryDelay('resource_exhausted', 3, 1), 302000);
+  assert.strictEqual(HK.syncRetryDelay('unavailable', 4, 0), null);
+  for (const c of ['invalid_argument', 'quota_exceeded', 'revoked', 'not_granted']) assert.strictEqual(HK.syncRetryDelay(c, 0, 0), null);
+  assert.ok(HK.syncText(false, 100, true).endsWith('稍後自動重試'));
+  assert.ok(!HK.syncText(false, 100).includes('重試'));
+  assert.ok(!HK.syncText(false, HK.CLOUD_LIMIT + 1, true).includes('重試'));
+});
