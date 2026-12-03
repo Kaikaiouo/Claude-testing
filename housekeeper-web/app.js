@@ -52,8 +52,14 @@
     if (cloudDoc) { dirty = true; clearTimeout(timer); timer = setTimeout(flush, 600); setSync(ready ? '同步中…' : '已儲存在這個裝置，連上雲端後同步'); }
   }
   function takeState(next) {
+    const before = state.settings;
     state = HK.adoptState(state, clone(next)); state.settings = Object.assign(DEFAULT().settings, state.settings);
-    saveLocal(); render(); refreshShop();
+    saveLocal(); render(); refreshShop(); refreshSettings(before);
+  }
+  // 設定面板開著時內容從別處更新:沒動過的欄位要跟上,否則按「完成」會把舊值寫回去
+  function refreshSettings(before) {
+    if ($('setWrap').hidden) return;
+    for (const [id, key] of [['sDays', 'reminderDays'], ['sHour', 'reminderHour']]) if ($(id).value === String(before[key])) $(id).value = state.settings[key];
   }
   // 把讀到的雲端內容併進本機;回傳是否需要上傳
   function absorb(remote) {
@@ -118,7 +124,8 @@
   window.addEventListener('storage', e => {
     if (e.key !== LS || !e.newValue) return;
     const next = HK.fromOtherTab(state, e.newValue); if (!next) return;
-    state = next; state.settings = Object.assign(DEFAULT().settings, state.settings); render(); refreshShop();
+    const before = state.settings; // adoptState 回傳新物件,舊的設定仍在
+    state = next; state.settings = Object.assign(DEFAULT().settings, state.settings); render(); refreshShop(); refreshSettings(before);
   });
 
   // ---------- 清單 ----------
@@ -492,6 +499,7 @@
   const dismissBulk = () => { if ($('bulkWrap').hidden) return; if (bulkCtl || $('bulkText').value.trim()) guardDiscard(closeBulk); else closeBulk(); };
   // 程式自動帶入、使用者還沒改過的值:換品名時要清掉,換類別/位置/購買日時要重算
   let autoExp = '', autoOpen = '', autoPlaced = false;
+  let openedItem = null, openedOutcome = ''; // 開表單當下的內容:用來分辨使用者改了哪些欄位
   function openForm(item, pre) {
     autoExp = pre ? pre.expiry : ''; autoOpen = pre && pre.openDays ? String(pre.openDays) : ''; autoPlaced = false;
     estPicked = dateBefore = null; catTouched = false; editing = item; $('fSave').dataset.dupOk = ''; $('fSave').dataset.dateOk = ''; $('scanThumb').hidden = true; if (!pre) shopFrom = null; $('formErrs').textContent = ''; $('formTitle').textContent = item ? '編輯物品' : '新增物品';
@@ -507,7 +515,7 @@
     for (const n of fn) { const b = el('button', '', n); b.type = 'button'; b.onclick = () => { $('fName').value = n; $('fName').dispatchEvent(new Event('change')); }; fq.append(b); } fq.hidden = !fn.length;
     $('fCat').onchange(); syncOpened(); syncFreeze(); syncRestock();
     $('fDelete').hidden = !item; $('fDelete').textContent = '刪除'; $('fDelete').dataset.arm = '';
-    $('bulkFromForm').hidden = !!item || !!pre; $('formWrap').hidden = false; opened = formValues(); if (!item) setTimeout(() => $('fName').focus(), 50);
+    $('bulkFromForm').hidden = !!item || !!pre; $('formWrap').hidden = false; opened = formValues(); openedItem = item ? readForm().item : null; openedOutcome = $('fOutcome').value; if (!item) setTimeout(() => $('fName').focus(), 50);
   }
   // 輸入已用過的名稱:帶入上次的類別/位置/保存天數(只在新增、且到期日還沒填時)
   $('fName').addEventListener('change', () => {
@@ -779,7 +787,7 @@
   // 把表單內容存進正在編輯的物品(就地更新,讓「復原」鈕仍指向同一物件)
   function saveEdit(next) {
     if (!state.items.includes(editing)) state.items.push(editing); // 編輯途中在別台裝置被刪掉:以這次儲存為準
-    const m = HK.applyEdit(editing, next); for (const k of Object.keys(editing)) delete editing[k]; Object.assign(editing, m);
+    const m = HK.applyEdit(editing, HK.keepUntouched(openedItem, next, editing)); for (const k of Object.keys(editing)) delete editing[k]; Object.assign(editing, m);
     return editing;
   }
   function applyForm() {
@@ -799,7 +807,7 @@
     }
     $('fSave').dataset.dupOk = '';
     const added = !editing;
-    if (editing) saveEdit(editing.done ? Object.assign(r.item, { outcome: $('fOutcome').value }) : r.item);
+    if (editing) saveEdit(editing.done && $('fOutcome').value !== openedOutcome ? Object.assign(r.item, { outcome: $('fOutcome').value }) : r.item);
     else { state.items.push(r.item); if (shopFrom) state.shopping = state.shopping.filter(x => x.id !== shopFrom); }
     closeForm(); commit();
     if (added) noteHidden(r.item);

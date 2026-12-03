@@ -1626,3 +1626,23 @@ test('雲端重試:暫時性錯誤拉長間隔重試,寫法/容量/權限問題�
   assert.ok(!HK.syncText(false, 100).includes('重試'));
   assert.ok(!HK.syncText(false, HK.CLOUD_LIMIT + 1, true).includes('重試'));
 });
+
+test('keepUntouched:編輯途中別處改過,沒動的欄位不蓋回舊值', () => {
+  const opened = HK.makeItem(form({ quantity: 3 }), T, 'a').item;
+  const frozen = HK.freezeItem(HK.makeItem(form({ category: '肉類', quantity: 3 }), T, 'a').item, T).item;
+  const meat = HK.makeItem(form({ category: '肉類', quantity: 3 }), T, 'a').item;
+  // 別處用掉 1 個,這邊只改備註
+  const r = HK.keepUntouched(opened, Object.assign({}, opened, { notes: '早餐' }), Object.assign({}, opened, { quantity: 2 }));
+  assert.strictEqual(r.quantity, 2);
+  assert.strictEqual(r.notes, '早餐');
+  // 別處移到冷凍,這邊只改數量:冷凍後的位置與到期日保留,復原冷凍的資料不被丟掉
+  const kept = HK.applyEdit(frozen, HK.keepUntouched(meat, Object.assign({}, meat, { quantity: 1 }), frozen));
+  assert.deepStrictEqual([kept.location, kept.tempC, kept.expiry, kept.quantity], ['冷凍', -18, frozen.expiry, 1]);
+  assert.strictEqual(kept.locationBeforeFreeze, '冷藏');
+  // 自己改過到期日:估算標記跟著表單,不混用別處的
+  const mine = HK.keepUntouched(meat, Object.assign({}, meat, { expiry: '2026-11-09' }), frozen);
+  assert.deepStrictEqual([mine.expiry, mine.estimated, mine.location], ['2026-11-09', false, '冷凍']);
+  // 兩邊都改同一欄:以這次儲存為準;沒有開啟時的內容就照表單
+  assert.strictEqual(HK.keepUntouched(opened, Object.assign({}, opened, { quantity: 5 }), Object.assign({}, opened, { quantity: 2 })).quantity, 5);
+  assert.strictEqual(HK.keepUntouched(null, opened, frozen).quantity, 3);
+});

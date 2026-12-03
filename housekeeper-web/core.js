@@ -171,6 +171,17 @@
     return r;
   }
 
+  // 編輯表單開著的期間,同一項可能被別台裝置或另一個分頁改過:使用者沒動的欄位沿用目前的值,
+  // 才不會用開表單時的舊內容蓋回去。opened:開表單當下的 makeItem 結果;next:儲存時的;current:目前的物品。
+  // 互相牽動的欄位(位置與溫度、到期日與估算標記)有一個改過就整組用表單的
+  const FORM_GROUPS = [['name'], ['category'], ['quantity'], ['location', 'tempC'], ['purchase'], ['mfg'], ['expiry', 'estimated'], ['notes'], ['openDays']];
+  function keepUntouched(opened, next, current) {
+    const r = Object.assign({}, next);
+    if (!opened) return r;
+    for (const g of FORM_GROUPS) if (g.every(k => next[k] === opened[k])) for (const k of g) if (current[k] !== undefined) r[k] = current[k];
+    return r;
+  }
+
   const sortByExpiry = items => [...items].sort((a, b) => (a.expiry < b.expiry ? -1 : a.expiry > b.expiry ? 1 : a.name.localeCompare(b.name)));
 
   const SORTS = { expiry: '到期日', name: '名稱', added: '最近新增' };
@@ -1270,7 +1281,7 @@ ${lines}
     return { days, overdue, later };
   }
 
-  const api = { estAfterTyping, photoResize, unreadDateText, scanFill, aiError, pasteToLine, weekdayName, pendingOnList, stockedHits, stockedText, reopenItem, doneMark, finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, syncRetryDelay, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, sameContent, mergeStates, syncPlan, nextStamp, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, parseShopInput, addShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanHints, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
+  const api = { keepUntouched, estAfterTyping, photoResize, unreadDateText, scanFill, aiError, pasteToLine, weekdayName, pendingOnList, stockedHits, stockedText, reopenItem, doneMark, finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, syncRetryDelay, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, sameContent, mergeStates, syncPlan, nextStamp, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, parseShopInput, addShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanHints, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.HK = api;
 })();
