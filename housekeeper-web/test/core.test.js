@@ -190,6 +190,18 @@ test('購物清單:新增、同名合併、排序、轉成物品預填', () => {
   assert.strictEqual(HK.makeShopItem({ name: 'x', quantity: 500 }).quantity, 1);
 });
 
+test('stepShopping:數量加減限 1–99,沒變化回傳原陣列', () => {
+  const l = HK.addShopping([], { name: '雞蛋', quantity: 2 }, 100).list, id = l[0].id;
+  const down = HK.stepShopping(l, id, -1);
+  assert.strictEqual(down[0].quantity, 1);
+  assert.strictEqual(l[0].quantity, 2); // 不改原物件
+  assert.strictEqual(HK.stepShopping(down, id, -1), down);
+  const max = HK.stepShopping(l, id, 200);
+  assert.strictEqual(max[0].quantity, 99);
+  assert.strictEqual(HK.stepShopping(max, id, 1), max);
+  assert.strictEqual(HK.stepShopping(l, 'nope', 1), l);
+});
+
 test('備份包含購物清單;舊備份沒有也能匯入', () => {
   const sh = HK.makeShopItem({ name: '蛋', quantity: 2, bought: true }, 's1', 9);
   const r = HK.parseBackup(HK.exportBackup({ items: [], settings: {}, shopping: [sh] }), T);

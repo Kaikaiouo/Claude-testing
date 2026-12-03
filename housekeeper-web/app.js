@@ -412,6 +412,16 @@
           put.onclick = () => { $('shopWrap').hidden = true; shopFrom = x.id; openForm(null, HK.shopToForm(x, today(), state.items)); };
           acts.append(put);
         }
+        // 還沒買的可以直接改數量,不用移除後重打
+        else for (const [kind, sign, delta, word, limit] of [['less', '\u2212', -1, '減', 1], ['more', '+', 1, '加', 99]]) {
+          const b = el('button', 'step', sign); b.type = 'button'; b.dataset.fk = `shop:${x.id}:${kind}`; b.setAttribute('aria-label', `${x.name} 數量${word} 1`);
+          b.setAttribute('aria-disabled', String(x.quantity === limit)); // 不用 disabled,鍵盤焦點才不會掉
+          b.onclick = () => {
+            const next = HK.stepShopping(state.shopping, x.id, delta); if (next === state.shopping) return;
+            state.shopping = next; commit(); showShop(); announce(`${x.name} 數量 ${next.find(y => y.id === x.id).quantity}`);
+          };
+          acts.append(b);
+        }
         const del = el('button', 'ghost', '移除'); del.setAttribute('aria-label', `移除${x.name}`); del.dataset.fk = `shop:${x.id}:del`;
         del.onclick = () => { const r = HK.removeShopping(state.shopping, y => y.id === x.id); state.shopping = r.shopping; commit(); showShop(); snack(`已移除「${x.name}」`, '復原', () => { state.shopping = HK.restoreShopping(state.shopping, r.removed); commit(); refreshShop(); }); };
         acts.append(del); li.append(acts); ul.append(li);
