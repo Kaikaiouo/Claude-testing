@@ -1545,3 +1545,55 @@ test('guessCategory:馬芬、杏仁奶、豆奶', () => {
   assert.equal(g('杏仁奶'), '飲料/常溫/');
   assert.equal(g('杏仁粉'), '其他/常溫/');
 });
+
+const syncItem = (id, extra = {}) => Object.assign({ id, name: id, expiry: '2026-12-10', quantity: 1, category: '其他', location: '冷藏', done: false }, extra);
+const syncState = (items, updatedAt, extra = {}) => Object.assign({ items, shopping: [], settings: { reminderDays: 3, reminderHour: 9 }, updatedAt }, extra);
+const ids = s => s.items.map(i => i.id).sort();
+
+test('sameContent:不看時間戳、清單順序與欄位順序', () => {
+  const a = syncState([syncItem('a'), syncItem('b')], 1);
+  const b = syncState([syncItem('b'), Object.fromEntries(Object.entries(syncItem('a')).reverse())], 9);
+  assert.ok(HK.sameContent(a, b));
+  assert.ok(!HK.sameContent(a, syncState([syncItem('a'), syncItem('b', { quantity: 2 })], 1)));
+});
+
+test('syncPlan:新裝置在讀到雲端前就新增,不可蓋掉雲端清單', () => {
+  const remote = syncState([syncItem('milk'), syncItem('egg')], 100, { settings: { reminderDays: 7, reminderHour: 9 } });
+  const plan = HK.syncPlan(null, syncState([syncItem('new')], 500), remote, true);
+  assert.strictEqual(plan.action, 'merge');
+  assert.deepStrictEqual(ids(plan.state), ['egg', 'milk', 'new']);
+  assert.strictEqual(plan.state.settings.reminderDays, 7);
+  assert.ok(plan.state.updatedAt > 500);
+  // 時鐘落後的裝置也一樣
+  assert.deepStrictEqual(ids(HK.syncPlan(null, syncState([syncItem('new')], 5), remote, true).state), ['egg', 'milk', 'new']);
+  // 沒動過資料就整包採用
+  assert.strictEqual(HK.syncPlan(null, syncState([], 0), remote).action, 'adopt');
+  assert.strictEqual(HK.syncPlan(null, syncState([syncItem('old')], 50), remote).action, 'adopt');
+});
+
+test('syncPlan:有同步紀錄時依哪一邊改過決定', () => {
+  const base = syncState([syncItem('a')], 100), changed = syncState([syncItem('a', { quantity: 3 })], 90);
+  assert.strictEqual(HK.syncPlan(base, base, changed).action, 'adopt'); // 對方時間戳較舊也採用
+  assert.strictEqual(HK.syncPlan(base, changed, base).action, 'push');
+  assert.strictEqual(HK.syncPlan(base, base, base).action, 'same');
+  assert.strictEqual(HK.syncPlan(base, base, null).action, 'push');
+  assert.strictEqual(HK.syncPlan(base, base, { updatedAt: 999 }).action, 'keep');
+});
+
+test('mergeStates:兩台各自修改、刪除都保留', () => {
+  const base = syncState(['keep', 'delL', 'delR', 'editL', 'editR', 'delEdit', 'both'].map(i => syncItem(i)), 100);
+  const local = syncState([syncItem('keep'), syncItem('delR'), syncItem('editL', { quantity: 2 }), syncItem('editR'), syncItem('both', { quantity: 5 }), syncItem('addL')], 200);
+  const remote = syncState([syncItem('keep'), syncItem('delL'), syncItem('editL'), syncItem('editR', { done: true }), syncItem('delEdit', { quantity: 4 }), syncItem('both', { quantity: 9 }), syncItem('addR')], 300, { shopping: [{ id: 's1', name: '鹽' }] });
+  const m = HK.mergeStates(base, local, remote), get = id => m.items.find(i => i.id === id);
+  assert.deepStrictEqual(ids(m), ['addL', 'addR', 'both', 'delEdit', 'editL', 'editR', 'keep']);
+  assert.strictEqual(get('editL').quantity, 2);
+  assert.strictEqual(get('editR').done, true);
+  assert.strictEqual(get('both').quantity, 9); // 同一項兩邊都改:較新者
+  assert.strictEqual(get('delEdit').quantity, 4); // 一邊刪一邊改:保留
+  assert.deepStrictEqual(m.shopping.map(x => x.name), ['鹽']);
+});
+
+test('nextStamp:時鐘落後時仍遞增', () => {
+  assert.strictEqual(HK.nextStamp(1000, 500), 1001);
+  assert.strictEqual(HK.nextStamp(10, 500), 500);
+});

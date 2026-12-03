@@ -231,6 +231,57 @@
     if (r > l) return cleanState(remote) ? 'adopt' : 'keep';
     return l > r && (size(local) || !size(remote)) ? 'push' : 'keep';
   }
+  // 內容比較:不看 updatedAt 與欄位順序(雲端存取後順序可能不同)
+  const stable = v => (Array.isArray(v) ? `[${v.map(stable).join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).filter(k => v[k] !== undefined).sort().map(k => JSON.stringify(k) + ':' + stable(v[k])).join(',')}}` : JSON.stringify(v));
+  const SETTINGS = { reminderDays: 3, reminderHour: 9 };
+  const content = s => {
+    const c = cleanState(s) || { state: { items: [], shopping: [] } };
+    const byId = a => [...a].sort((x, y) => (String(x.id) < String(y.id) ? -1 : 1));
+    return Object.assign({}, c.state, { items: byId(c.state.items), shopping: byId(c.state.shopping), settings: Object.assign({}, SETTINGS, c.state.settings), updatedAt: 0 });
+  };
+  const sameContent = (a, b) => stable(content(a)) === stable(content(b));
+
+  // 兩台裝置都改過:以上次同步的內容(base)為準,逐項合併。只有一邊改的用那一邊;一邊刪、另一邊沒動就刪;
+  // 一邊刪、另一邊有改就保留;兩邊都改同一項,取整包 updatedAt 較新的那邊。沒有 base 時等於聯集(寧可多留不可遺失)
+  function mergeStates(base, local, remote) {
+    const l = cleanState(local).state, r = cleanState(remote).state, b = (base && cleanState(base)) ? cleanState(base).state : null;
+    const localWins = (l.updatedAt || 0) >= (r.updatedAt || 0);
+    const pick = (was, mine, theirs) => {
+      if (stable(mine) === stable(theirs)) return mine;
+      if (was !== undefined && stable(mine) === stable(was)) return theirs;
+      if (was !== undefined && stable(theirs) === stable(was)) return mine;
+      if (mine === undefined) return theirs;
+      if (theirs === undefined) return mine;
+      return localWins ? mine : theirs;
+    };
+    const list = key => {
+      const map = a => new Map((a || []).map(x => [x.id, x]));
+      const bm = map(b && b[key]), lm = map(l[key]), rm = map(r[key]);
+      return [...new Set([...rm.keys(), ...lm.keys()])].map(id => pick(bm.get(id), lm.get(id), rm.get(id))).filter(x => x !== undefined);
+    };
+    const settings = {}, bs = Object.assign({}, SETTINGS, b && b.settings), ls = Object.assign({}, SETTINGS, l.settings), rs = Object.assign({}, SETTINGS, r.settings);
+    for (const k of Object.keys(Object.assign({}, rs, ls))) settings[k] = pick(bs[k], ls[k], rs[k]);
+    const rest = localWins ? Object.assign({}, r, l) : Object.assign({}, l, r);
+    return Object.assign(rest, { items: list('items'), shopping: list('shopping'), settings, updatedAt: Math.max(l.updatedAt || 0, r.updatedAt || 0) + 1 });
+  }
+
+  // 讀到雲端內容後的決定。base 是這台裝置上次確認與雲端一致的內容(沒有就是 null);
+  // edited 表示本次開頁在讀到雲端前就改過資料。回傳 action:'same'|'keep'|'adopt'|'push'|'merge'
+  function syncPlan(base, local, remote, edited = false) {
+    if (!remote || !cleanState(remote)) return { action: syncAction(local, remote) };
+    if (sameContent(local, remote)) return { action: 'same' };
+    if (base) {
+      if (sameContent(local, base)) return { action: 'adopt', state: cleanState(remote).state };
+      if (sameContent(remote, base)) return { action: 'push' };
+      return { action: 'merge', state: mergeStates(base, local, remote) };
+    }
+    // 沒同步紀錄(新裝置或剛更新版本):本機沒動過且雲端較新才整包採用,其他情況取聯集
+    if (!edited && (!(local && local.updatedAt) || (remote.updatedAt || 0) > local.updatedAt)) return { action: 'adopt', state: cleanState(remote).state };
+    return { action: 'merge', state: mergeStates(null, local, remote) };
+  }
+  // 本機修改的時間戳一定比目前的大,裝置時鐘落後時才不會被當成舊資料
+  const nextStamp = (prev, now = Date.now()) => Math.max(now, (prev || 0) + 1);
+
   // 採用雲端資料,但同 id 的物件沿用原本那一個(就地更新),讓開著的表單與「復原」鈕仍指向清單裡的物品
   function adoptState(current, incoming) {
     const reuse = (olds, news) => {
@@ -1206,7 +1257,7 @@ ${lines}
     return { days, overdue, later };
   }
 
-  const api = { photoResize, unreadDateText, scanFill, aiError, pasteToLine, weekdayName, pendingOnList, stockedHits, stockedText, reopenItem, doneMark, finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, parseShopInput, addShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanHints, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
+  const api = { photoResize, unreadDateText, scanFill, aiError, pasteToLine, weekdayName, pendingOnList, stockedHits, stockedText, reopenItem, doneMark, finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, sameContent, mergeStates, syncPlan, nextStamp, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, parseShopInput, addShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanHints, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.HK = api;
 })();

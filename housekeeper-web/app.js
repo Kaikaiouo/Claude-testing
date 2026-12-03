@@ -12,33 +12,78 @@
   let state = loadLocal() || DEFAULT();
   state.settings = Object.assign(DEFAULT().settings, state.settings); if (!Array.isArray(state.shopping)) state.shopping = [];
   let cloud = null, cloudDoc = null, failed = false, writing = false, dirty = false, timer = null, syncMsg = '已儲存在這個裝置';
+  // 雲端同步:讀到雲端內容(ready)之前絕不寫入;base 是上次確認與雲端一致的內容,用來分辨哪一邊改過
+  const LSB = 'housekeeper.base.v1';
+  let ready = false, edited = false, base = null, uid = null;
+  const sent = new Set(); // 本頁寫出去的版本,收到回音時不可當成別台裝置的修改
+
+  const clone = x => JSON.parse(JSON.stringify(x));
+  function setBase(doc) {
+    base = clone(doc);
+    try { localStorage.setItem(LSB, JSON.stringify({ uid, state: base })); } catch (e) { /* 存不下:下次開頁視為沒有同步紀錄 */ }
+  }
+  function loadBase() {
+    try {
+      const x = JSON.parse(localStorage.getItem(LSB));
+      // 比本機資料還新代表本機沒存成功或被清掉,不能拿來判斷「本機刪了什麼」
+      if (x && x.uid === uid && x.state && x.state.updatedAt <= state.updatedAt) return x.state;
+    } catch (e) { /* 略過 */ }
+    return null;
+  }
 
   function setSync(t) { syncMsg = t; $('sync').textContent = t; }
   function commit() {
-    state.updatedAt = Date.now(); saveLocal(); render();
-    if (cloudDoc) { dirty = true; clearTimeout(timer); timer = setTimeout(flush, 600); setSync('同步中…'); }
+    state.updatedAt = HK.nextStamp(state.updatedAt); saveLocal(); render();
+    if (!ready) edited = true;
+    if (cloudDoc) { dirty = true; clearTimeout(timer); timer = setTimeout(flush, 600); setSync(ready ? '同步中…' : '已儲存在這個裝置，連上雲端後同步'); }
+  }
+  function takeState(next) {
+    state = HK.adoptState(state, clone(next)); state.settings = Object.assign(DEFAULT().settings, state.settings);
+    saveLocal(); render(); refreshShop();
+  }
+  // 把讀到的雲端內容併進本機;回傳是否需要上傳
+  function absorb(remote) {
+    if (remote && sent.has(remote.updatedAt)) setBase(remote);
+    const plan = HK.syncPlan(base, state, remote, edited);
+    ready = true; edited = false;
+    if (plan.action === 'adopt' || plan.action === 'merge') takeState(plan.state);
+    // 本機時間戳不可比 base 舊(loadBase 靠這點判斷本機有沒有存成功)
+    if (plan.action === 'same' && remote.updatedAt > state.updatedAt) { state.updatedAt = remote.updatedAt; saveLocal(); }
+    if (plan.action === 'adopt' || plan.action === 'same') setBase(remote);
+    return plan.action === 'push' || plan.action === 'merge';
   }
   async function flush() {
-    if (writing || !dirty || !cloudDoc) return;
-    writing = true; dirty = false;
-    const doc = JSON.parse(JSON.stringify(state)), bytes = HK.cloudBytes(doc);
-    try { await cloudDoc.set(doc); failed = false; setSync(HK.syncText(true, bytes)); }
-    catch (e) { failed = true; setSync(HK.syncText(false, bytes)); }
+    if (writing || !dirty || !cloudDoc || !ready) return;
+    writing = true; let bytes = HK.cloudBytes(state);
+    try {
+      // 寫入前先讀一次:離線很久或放著沒動的分頁,才不會整包蓋掉別台裝置的修改
+      const snap = await cloudDoc.get();
+      if (snap.metadata && snap.metadata.fromCache) throw new Error('offline');
+      const remote = snap.exists ? snap.data() : null;
+      if (remote) absorb(remote);
+      dirty = false;
+      if (!remote || !HK.sameContent(state, remote)) {
+        const doc = clone(state); bytes = HK.cloudBytes(doc); sent.add(doc.updatedAt);
+        await cloudDoc.set(doc); setBase(doc);
+        if (!HK.sameContent(state, doc)) dirty = true; // 寫入途中又有變更
+      }
+      failed = false; setSync(HK.syncText(true, bytes));
+    } catch (e) { failed = true; dirty = false; setSync(HK.syncText(false, bytes)); }
     writing = false; if (dirty) flush();
   }
   async function initCloud() {
     try {
       if (!(window.claude && window.claude.use)) return;
       const db = await window.claude.use('db'), user = await window.claude.use('user');
-      const uid = user && user.id ? await user.id() : null;
+      uid = user && user.id ? await user.id() : null;
       if (!db || !uid) return;
       cloud = db; cloudDoc = db.collection('data/users/' + uid).doc('state');
+      base = loadBase();
       cloudDoc.onSnapshot(snap => {
-        const remote = snap.exists ? snap.data() : null;
-        if (snap.metadata && snap.metadata.hasPendingWrites) return;
-        const act = HK.syncAction(state, remote);
-        if (act === 'adopt') { state = HK.adoptState(state, HK.cleanState(JSON.parse(JSON.stringify(remote))).state); state.settings = Object.assign(DEFAULT().settings, state.settings); saveLocal(); render(); refreshShop(); setSync(HK.syncText(true, HK.cloudBytes(state))); }
-        else if (act === 'push') { dirty = true; flush(); }
+        // 快取或自己尚未確認的寫入都不能當成雲端現況
+        if (snap.metadata && (snap.metadata.hasPendingWrites || snap.metadata.fromCache)) return;
+        if (absorb(snap.exists ? snap.data() : null)) { dirty = true; flush(); }
+        else if (dirty) flush();
         else if (!failed) setSync(HK.syncText(true, HK.cloudBytes(state))); // 上傳失敗的訊息要留著
       }, () => setSync('雲端不可用，資料保存在這個裝置'));
     } catch (e) { /* 沒有雲端:維持本機模式 */ }
