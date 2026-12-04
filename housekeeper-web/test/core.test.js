@@ -423,7 +423,7 @@ test('toCSV:BOM、跳脫逗號與引號、公式注入防護、狀態與處理�
   assert.ok(lines[1].startsWith('"牛奶, ""特濃""",乳製品,冷藏,1,'));
   assert.ok(lines[1].includes(',-1,已過期,'));
   assert.ok(lines[2].startsWith("'=CMD(),"));
-  assert.ok(lines[3].endsWith(',是,浪費,,')); // 最後兩欄是「處理日」「備註」,沒有 doneAt、沒備註時留空
+  assert.ok(lines[3].endsWith(',是,浪費,,,,,,,')); // 「處理日」「備註」與其後的選填欄,沒有資料時留空
 });
 
 test('dateWarnings:早於購買日、過期一年多、5 年後會提醒;正常日期無提醒', () => {
@@ -1674,4 +1674,16 @@ test('onHand/onHandText:購物清單提醒家裡還有沒過期的同名庫存',
   assert.strictEqual(HK.onHand([mk({ expiry: '2026-10-28' }), mk({ done: true })], '鮮奶', T), null);
   assert.strictEqual(HK.onHand(items, '', T), null);
   assert.strictEqual(HK.onHandText(null, T), '');
+});
+
+test('CSV 往返保留製造日期、溫度、開封資訊;選填欄打錯不丟整列', () => {
+  const T = '2026-12-04';
+  const base = HK.makeItem({ name: '鮮奶', category: '乳製品', location: '冷藏', quantity: 1, purchase: '2026-12-01', mfg: '2026-11-30', expiry: '2026-12-12', tempC: -2, openDays: 4 }, T).item;
+  const opened = HK.openItem(base, T).item;
+  const back = HK.parseCSV(HK.toCSV([opened], T), T).items[0];
+  for (const k of ['mfg', 'tempC', 'openDays', 'openedAt', 'expiryBeforeOpen', 'expiry']) assert.strictEqual(back[k], opened[k], k);
+  assert.strictEqual(HK.unopenItem(back).expiry, '2026-12-12');
+  const r = HK.parseCSV('名稱,到期日,製造日期,存放溫度,開封日\n豆腐,2026-12-10,2027-01-01,很冰,昨天\n', T);
+  assert.strictEqual(r.skipped, 0);
+  assert.deepStrictEqual([r.items[0].mfg, r.items[0].tempC, r.items[0].openedAt], [null, null, null]);
 });

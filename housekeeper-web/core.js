@@ -559,10 +559,10 @@
   // ---- CSV 匯出(Excel/Google 試算表可開;加 BOM 避免中文亂碼;開頭為 = + - @ 的欄位加單引號防公式注入)----
   function toCSV(items, today) {
     const q = v => { let s = v == null ? '' : String(v); if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-    const rows = [['名稱', '類別', '位置', '數量', '購買日', '到期日', '剩餘天數', '狀態', '到期日為估算', '已處理', '處理結果', '處理日', '備註']];
+    const rows = [['名稱', '類別', '位置', '數量', '購買日', '到期日', '剩餘天數', '狀態', '到期日為估算', '已處理', '處理結果', '處理日', '備註', '製造日期', '存放溫度', '開封後天數', '開封日', '開封前到期日']];
     for (const i of items) {
       const d = daysLeft(i.expiry, today);
-      rows.push([i.name, i.category, i.location, i.quantity, i.purchase || '', i.expiry || '', d === null ? '' : d, i.done ? '已處理' : (STATUS_TAG[status(d)] || ''), i.estimated ? '是' : '', i.done ? '是' : '', i.done ? (i.outcome === 'wasted' ? '浪費' : '用完') : '', i.done && Number.isFinite(i.doneAt) ? todayStr(new Date(i.doneAt)) : '', i.notes || '']);
+      rows.push([i.name, i.category, i.location, i.quantity, i.purchase || '', i.expiry || '', d === null ? '' : d, i.done ? '已處理' : (STATUS_TAG[status(d)] || ''), i.estimated ? '是' : '', i.done ? '是' : '', i.done ? (i.outcome === 'wasted' ? '浪費' : '用完') : '', i.done && Number.isFinite(i.doneAt) ? todayStr(new Date(i.doneAt)) : '', i.notes || '', i.mfg || '', Number.isFinite(i.tempC) ? i.tempC : '', i.openDays || '', i.openedAt || '', i.openedAt ? i.expiryBeforeOpen || '' : '']);
     }
     return '\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n') + '\r\n';
   }
@@ -610,7 +610,12 @@
     const items = []; let skipped = 0, duplicates = 0;
     for (const r of rows.slice(1).slice(0, 2000)) {
       const done = get(r, '已處理') === '是';
-      const res = makeItem({ name: get(r, '名稱'), category: get(r, '類別'), location: get(r, '位置'), quantity: halfWidth(get(r, '數量')) || 1, purchase: looseDate(get(r, '購買日')) || today, expiry: looseDate(get(r, '到期日')), estimated: get(r, '到期日為估算') === '是', notes: get(r, '備註') }, today);
+      // 選填欄位打錯(日期認不得、製造日晚於到期日、溫度超出範圍)只丟掉那一格,不要整列略過
+      const expiry = looseDate(get(r, '到期日')), day = n => { const v = looseDate(get(r, n)); return parseDay(v) === null ? null : v; };
+      const made = day('製造日期'), temp = halfWidth(get(r, '存放溫度')), openedAt = day('開封日');
+      const res = makeItem({ name: get(r, '名稱'), category: get(r, '類別'), location: get(r, '位置'), quantity: halfWidth(get(r, '數量')) || 1, purchase: looseDate(get(r, '購買日')) || today, expiry, estimated: get(r, '到期日為估算') === '是', notes: get(r, '備註'),
+        mfg: made && !(parseDay(made) > parseDay(expiry)) ? made : null, tempC: temp !== '' && Number(temp) >= -50 && Number(temp) <= 60 ? temp : null,
+        openDays: get(r, '開封後天數'), openedAt, expiryBeforeOpen: openedAt && day('開封前到期日') }, today);
       if (!res.item) { skipped++; continue; }
       const key = keyOf(res.item), pool = done ? doneLeft : pendingLeft, left = pool.get(key) || 0;
       if (left) { pool.set(key, left - 1); duplicates++; continue; }

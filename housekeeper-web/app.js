@@ -475,6 +475,7 @@
   // ---------- 表單 ----------
   let editing = null;
   const selOpts = (sel, arr) => { sel.textContent = ''; for (const v of arr) sel.append(new Option(v, v)); };
+  const NEW_CAT = '其他'; // 認不出品名時不要默默歸成某一類(與一次新增、購物清單一致)
   selOpts($('fCat'), HK.CATEGORIES); selOpts($('fLoc'), HK.LOCATIONS.map(l => l.name));
 
   function setQuick() {
@@ -520,7 +521,7 @@
   function openForm(item, pre) {
     autoExp = pre ? pre.expiry : ''; autoOpen = pre && pre.openDays ? String(pre.openDays) : ''; autoPlaced = false;
     estPicked = dateBefore = null; catTouched = false; editing = item; $('fSave').dataset.dupOk = ''; $('fSave').dataset.dateOk = ''; $('scanThumb').hidden = true; if (!pre) shopFrom = null; $('formErrs').textContent = ''; $('formTitle').textContent = item ? '編輯物品' : '新增物品';
-    $('fName').value = item ? item.name : ''; $('fCat').value = item ? item.category : HK.CATEGORIES[0]; $('fQty').value = item ? item.quantity : 1;
+    $('fName').value = item ? item.name : ''; $('fCat').value = item ? item.category : NEW_CAT; $('fQty').value = item ? item.quantity : 1;
     $('fLoc').value = item ? item.location : '冷藏'; $('fTemp').value = item ? (item.tempC === null ? '' : item.tempC) : 4;
     $('fPurchase').value = item ? item.purchase : today(); $('fMfg').value = item && item.mfg ? item.mfg : '';
     $('fExpiry').value = item ? item.expiry : ''; $('fEst').checked = item ? item.estimated : false; $('fNotes').value = item ? item.notes : ''; $('fOpenDays').value = item && item.openDays ? item.openDays : '';
@@ -543,7 +544,7 @@
     const r = HK.recallItem(state.items, $('fName').value, today(), state.shopping);
     if (!r) {
       const g = !catTouched && HK.guessCategory($('fName').value);
-      if (!g) { if (autoPlaced) { $('fCat').value = HK.CATEGORIES[0]; $('fLoc').value = '冷藏'; $('fLoc').onchange(); $('fCat').onchange(); autoPlaced = false; } syncOpened(); return; }
+      if (!g) { if (autoPlaced) { $('fCat').value = NEW_CAT; $('fLoc').value = '冷藏'; $('fLoc').onchange(); $('fCat').onchange(); autoPlaced = false; } syncOpened(); return; }
       autoPlaced = true;
       $('fCat').value = g.category; $('fLoc').value = g.location; $('fLoc').onchange(); $('fCat').onchange();
       let extra = '';
