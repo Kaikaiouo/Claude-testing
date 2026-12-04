@@ -1661,3 +1661,17 @@ test('keepUntouched:編輯途中別處改過,沒動的欄位不蓋回舊值', ()
   assert.strictEqual(HK.keepUntouched(opened, Object.assign({}, opened, { quantity: 5 }), Object.assign({}, opened, { quantity: 2 })).quantity, 5);
   assert.strictEqual(HK.keepUntouched(null, opened, frozen).quantity, 3);
 });
+
+test('onHand/onHandText:購物清單提醒家裡還有沒過期的同名庫存', () => {
+  const mk = (o) => Object.assign({ name: '鮮奶', location: '冷藏', quantity: 1, expiry: '2026-11-05', done: false }, o);
+  const items = [mk({ quantity: 2, expiry: '2026-11-10' }), mk({ location: '冷凍', expiry: '2026-11-05', estimated: true }),
+    mk({ expiry: '2026-10-28' }), mk({ done: true }), mk({ name: '保久鮮奶' })];
+  const h = HK.onHand(items, ' 鮮 奶 ', T);
+  assert.deepStrictEqual(h, { quantity: 3, batches: 2, expiry: '2026-11-05', estimated: true });
+  assert.strictEqual(HK.onHandText(h, T), '家裡還有 3 份（最早 11/5 到期，估算）');
+  // 今天到期仍算有;只剩過期或已處理的就不提醒
+  assert.strictEqual(HK.onHandText(HK.onHand([mk({ expiry: T })], '鮮奶', T), T), '家裡還有 1 份（10/29 到期）');
+  assert.strictEqual(HK.onHand([mk({ expiry: '2026-10-28' }), mk({ done: true })], '鮮奶', T), null);
+  assert.strictEqual(HK.onHand(items, '', T), null);
+  assert.strictEqual(HK.onHandText(null, T), '');
+});

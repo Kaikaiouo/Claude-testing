@@ -148,7 +148,8 @@
   #shopBody ul.list { border-top:1px solid var(--line); }
   .shoprow { padding:6px 10px; gap:8px; }
   .shopname { flex:1; min-width:0; display:flex; align-items:center; gap:12px; cursor:pointer; min-height:42px; }
-  .shopname input { width:20px; height:20px; flex:none; padding:0; accent-color:var(--brand); } .shopname .nm { overflow-wrap:anywhere; }
+  .shopname input { width:20px; height:20px; flex:none; padding:0; accent-color:var(--brand); } .shopname .words { min-width:0; overflow-wrap:anywhere; } .shopname .nm, .shopname .have { display:block; }
+  .shopname .have { word-break:keep-all; font-size:.76rem; color:var(--muted); line-height:1.4; }
   .shopgrp { font-family:var(--display); font-size:.85rem; color:var(--muted); letter-spacing:.15em; margin:14px 0 6px; }
   .shoprow .step { width:38px; min-height:38px; padding:0; font-size:1.05rem; }
   .shoprow .step[aria-disabled="true"] { opacity:.35; cursor:default; }
@@ -172,6 +173,7 @@
     body { font-size:14px; } h1 { font-size:1.35rem; }
     .badge { width:44px; } .badge b { font-size:1.35rem; }
     .row { gap:8px; } .two { grid-template-columns:1fr; } .done-btn { padding:5px 7px; }
+    .shoprow { gap:4px; } .shoprow .acts { gap:4px; } .shoprow .step { width:32px; } .shoprow .acts .ghost { padding-inline:4px; } .shopname { gap:8px; }
     .pad, .side, .banner, .row, li.grp, details.hist summary, .histmore { padding-left:max(16px, env(safe-area-inset-left, 0px)); padding-right:max(16px, env(safe-area-inset-right, 0px)); }
   }
   @media (max-height: 480px) and (orientation: landscape) {
