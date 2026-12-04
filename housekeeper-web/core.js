@@ -559,10 +559,10 @@
   // ---- CSV 匯出(Excel/Google 試算表可開;加 BOM 避免中文亂碼;開頭為 = + - @ 的欄位加單引號防公式注入)----
   function toCSV(items, today) {
     const q = v => { let s = v == null ? '' : String(v); if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-    const rows = [['名稱', '類別', '位置', '數量', '購買日', '到期日', '剩餘天數', '狀態', '到期日為估算', '已處理', '處理結果', '處理日', '備註', '製造日期', '存放溫度', '開封後天數', '開封日', '開封前到期日']];
+    const rows = [['名稱', '類別', '位置', '數量', '購買日', '到期日', '剩餘天數', '狀態', '到期日為估算', '已處理', '處理結果', '處理日', '備註', '製造日期', '存放溫度', '開封後天數', '開封日', '開封前到期日', '冷凍前位置', '冷凍前到期日', '冷凍前溫度', '開封拆出']];
     for (const i of items) {
       const d = daysLeft(i.expiry, today);
-      rows.push([i.name, i.category, i.location, i.quantity, i.purchase || '', i.expiry || '', d === null ? '' : d, i.done ? '已處理' : (STATUS_TAG[status(d)] || ''), i.estimated ? '是' : '', i.done ? '是' : '', i.done ? (i.outcome === 'wasted' ? '浪費' : '用完') : '', i.done && Number.isFinite(i.doneAt) ? todayStr(new Date(i.doneAt)) : '', i.notes || '', i.mfg || '', Number.isFinite(i.tempC) ? i.tempC : '', i.openDays || '', i.openedAt || '', i.openedAt ? i.expiryBeforeOpen || '' : '']);
+      rows.push([i.name, i.category, i.location, i.quantity, i.purchase || '', i.expiry || '', d === null ? '' : d, i.done ? '已處理' : (STATUS_TAG[status(d)] || ''), i.estimated ? '是' : '', i.done ? '是' : '', i.done ? (i.outcome === 'wasted' ? '浪費' : '用完') : '', i.done && Number.isFinite(i.doneAt) ? todayStr(new Date(i.doneAt)) : '', i.notes || '', i.mfg || '', Number.isFinite(i.tempC) ? i.tempC : '', i.openDays || '', i.openedAt || '', i.openedAt ? i.expiryBeforeOpen || '' : '', i.locationBeforeFreeze || '', i.locationBeforeFreeze ? i.expiryBeforeFreeze || '' : '', i.locationBeforeFreeze && Number.isFinite(i.tempCBeforeFreeze) ? i.tempCBeforeFreeze : '', i.splitFrom ? '是' : '']);
     }
     return '\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n') + '\r\n';
   }
@@ -639,6 +639,13 @@
         mfg: made && !(parseDay(made) > parseDay(expiry)) ? made : null, tempC: temp !== '' && Number(temp) >= -50 && Number(temp) <= 60 ? temp : null,
         openDays: get(r, '開封後天數'), openedAt, expiryBeforeOpen: openedAt && day('開封前到期日') }, today);
       if (!res.item) { skipped++; continue; }
+      // 「復原冷凍」要的資料:只有還在冷凍、原位置與原到期日都讀得懂才帶回(試算表裡改過位置就不算)
+      const was = get(r, '冷凍前位置'), wasExpiry = day('冷凍前到期日'), wasTemp = halfWidth(get(r, '冷凍前溫度'));
+      if (res.item.location === '冷凍' && was !== '冷凍' && LOCATIONS.some(l => l.name === was) && wasExpiry) {
+        Object.assign(res.item, { locationBeforeFreeze: was, expiryBeforeFreeze: wasExpiry, tempCBeforeFreeze: wasTemp !== '' && Number(wasTemp) >= -50 && Number(wasTemp) <= 60 ? Number(wasTemp) : null });
+      }
+      // CSV 不帶 id,這裡只需要「是開封時拆出來的」這件事(「常買」不重複算)
+      if (get(r, '開封拆出') === '是') res.item.splitFrom = 'csv';
       const key = keyOf(res.item), pool = done ? doneLeft : pendingLeft, left = pool.get(key) || 0;
       if (left) { pool.set(key, left - 1); duplicates++; continue; }
       if (done) {

@@ -423,7 +423,7 @@ test('toCSV:BOM、跳脫逗號與引號、公式注入防護、狀態與處理�
   assert.ok(lines[1].startsWith('"牛奶, ""特濃""",乳製品,冷藏,1,'));
   assert.ok(lines[1].includes(',-1,已過期,'));
   assert.ok(lines[2].startsWith("'=CMD(),"));
-  assert.ok(lines[3].endsWith(',是,浪費,,,,,,,')); // 「處理日」「備註」與其後的選填欄,沒有資料時留空
+  assert.ok(lines[3].endsWith(',是,浪費,,,,,,,,,,,')); // 「處理日」「備註」與其後的選填欄,沒有資料時留空
 });
 
 test('dateWarnings:早於購買日、過期一年多、5 年後會提醒;正常日期無提醒', () => {
@@ -1718,4 +1718,24 @@ test('CSV 匯入:超過列數上限會講出來,不無聲丟掉', () => {
   assert.match(HK.csvText(r), /後面 5 列沒有匯入/);
   const ok = HK.parseCSV('名稱,到期日\n米,2027-01-01', '2026-12-04');
   assert.strictEqual(HK.csvText(ok), '已匯入 1 項物品。');
+});
+
+test('CSV 往返:冷凍的物品仍可復原冷凍,開封拆出的不算又買一次', () => {
+  const d = '2026-12-05';
+  const meat = HK.makeItem({ name: '雞腿', category: '肉類', location: '冷藏', quantity: 1, expiry: '2026-12-07', tempC: 4 }, d, 'm').item;
+  const frozen = HK.freezeItem(meat, d).item;
+  const milk = HK.makeItem({ name: '鮮奶', category: '乳製品', location: '冷藏', quantity: 2, expiry: '2026-12-20' }, d, 'k').item;
+  const split = HK.openOne(milk, d, 'o');
+  const r = HK.parseCSV(HK.toCSV([frozen, split.opened, split.rest], d), d);
+  const back = HK.unfreezeItem(r.items[0]);
+  assert.deepStrictEqual([back.location, back.expiry, back.tempC], ['冷藏', '2026-12-07', 4]);
+  assert.ok(r.items[1].splitFrom);
+  assert.deepStrictEqual(HK.frequentNames(r.items), []);
+});
+
+test('CSV 匯入:在試算表改過位置或冷凍前欄位讀不懂,就不帶復原冷凍', () => {
+  const head = '名稱,位置,到期日,冷凍前位置,冷凍前到期日\n';
+  for (const row of ['肉,冷藏,2027-01-01,冷藏,2026-12-07', '肉,冷凍,2027-01-01,冰箱,2026-12-07', '肉,冷凍,2027-01-01,冷藏,下週', '肉,冷凍,2027-01-01,冷凍,2026-12-07']) {
+    assert.strictEqual(HK.parseCSV(head + row, '2026-12-05').items[0].locationBeforeFreeze, undefined, row);
+  }
 });
