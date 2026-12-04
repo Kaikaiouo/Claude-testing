@@ -191,11 +191,11 @@
     return sortByExpiry(items);
   }
 
-  function filterItems(items, { location = '', query = '', status: st = '', today: t = null, expiry = '' } = {}) {
+  function filterItems(items, { location = '', query = '', status: st = '', today: t = null, expiry = '', estimated = false } = {}) {
     // 空格分開的多個詞要全部符合(「冷凍 雞」);位置名稱也可以直接打
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     const hit = i => { const hay = [i.name, i.category, i.location, i.notes || ''].map(v => String(v || '').toLowerCase()); return words.every(w => hay.some(h => h.includes(w))); };
-    return items.filter(i => (!location || i.location === location) && (!st || !t || status(daysLeft(i.expiry, t)) === st) && (!expiry || i.expiry === expiry) && hit(i));
+    return items.filter(i => (!location || i.location === location) && (!st || !t || status(daysLeft(i.expiry, t)) === st) && (!expiry || i.expiry === expiry) && (!estimated || !!i.estimated) && hit(i));
   }
 
   function summarize(items, today) {

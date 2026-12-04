@@ -628,6 +628,14 @@ test('filterItems 可依到期日篩選', () => {
   assert.deepEqual(r.map(i => i.name), ['a']);
 });
 
+test('filterItems 可只列估算到期日的物品,並與位置條件合併', () => {
+  const m = (name, location, estimated) => ({ name, category: '其他', location, expiry: '2026-12-10', estimated });
+  const list = [m('a', '冷藏', true), m('b', '冷藏', false), m('c', '冷凍', true)];
+  assert.deepEqual(HK.filterItems(list, { estimated: true }).map(i => i.name), ['a', 'c']);
+  assert.deepEqual(HK.filterItems(list, { estimated: true, location: '冷凍' }).map(i => i.name), ['c']);
+  assert.strictEqual(HK.filterItems(list, { estimated: false }).length, 3);
+});
+
 test('cleanState:丟掉壞項目、補預設欄位、非預期結構回傳 null', () => {
   assert.strictEqual(HK.cleanState(null), null);
   assert.strictEqual(HK.cleanState({ items: 'x' }), null);

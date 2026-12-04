@@ -129,14 +129,16 @@
   });
 
   // ---------- 清單 ----------
-  let histAll = false, locFilter = '', query = '', stFilter = '', dayFilter = '', sortMode = 'expiry';
+  let histAll = false, locFilter = '', query = '', stFilter = '', dayFilter = '', estOnly = false, sortMode = 'expiry';
   // 很窄的手機放不下完整提示字(aria-label 不受影響)
   const narrow = matchMedia('(max-width: 360px)'), searchHint = $('search').placeholder;
   const fitHint = () => { $('search').placeholder = narrow.matches ? '搜尋' : searchHint; };
   narrow.addEventListener('change', fitHint); fitHint();
   try { const s = localStorage.getItem('hk-sort'); if (HK.SORTS[s]) sortMode = s; } catch (e) {}
-  const currentFilters = () => ({ location: locFilter, query, status: stFilter, today: today(), expiry: dayFilter });
-  function clearFilters() { locFilter = query = stFilter = dayFilter = ''; $('search').value = ''; render(); }
+  const currentFilters = () => ({ location: locFilter, query, status: stFilter, today: today(), expiry: dayFilter, estimated: estOnly });
+  function clearFilters() { locFilter = query = stFilter = dayFilter = ''; estOnly = false; $('search').value = ''; render(); }
+  // 只列到期日是估算的物品,方便拿著包裝逐一核對;回傳取消鈕的 data-fk 給焦點用
+  function showEstimated() { estOnly = true; clearTimeout(countTimer); locFilter = query = stFilter = dayFilter = ''; $('search').value = ''; render(); return 'bn:estx'; }
   const STATUS_LABEL = { expired: '已過期', urgent: '快到期', soon: '一週內', ok: '安全' };
   const GROUP_LABEL = { expired: '已過期', urgent: '三天內', soon: '這一週', ok: '之後' };
 
@@ -216,7 +218,7 @@
   function render() {
     // 一件物品都沒有(第一次使用、全刪光):摘要、搜尋、位置列沒有東西可看,收起來並清掉篩選
     const blank = !state.items.length;
-    if (blank) { locFilter = query = stFilter = dayFilter = ''; $('search').value = ''; }
+    if (blank) { locFilter = query = stFilter = dayFilter = ''; estOnly = false; $('search').value = ''; }
     for (const e of [$('stats'), $('search').parentNode, $('chips')]) e.hidden = blank;
     const at = rowFocus(), fk = at ? '' : focusKey();
     // 焦點在橫幅或「已處理」下方的按鈕上:按完按鈕可能就沒了,要另找地方放
@@ -235,6 +237,7 @@
     if (need.length) { const b = el('div', 'banner' + (bad ? ' bad' : ''), HK.bannerText(bad, need.length - bad, state.settings.reminderDays)); if (bad) { const all = el('button', 'ghost', `全部標為已處理（${bad}）`); all.dataset.fk = 'bn:all'; all.type = 'button'; all.onclick = () => { const r = HK.finishExpired(state.items, t); state.items = r.items; commit(); snack(`已處理 ${r.changed.length} 項過期物品`, '復原', () => { state.items = HK.restoreItems(state.items, r.changed); commit(); }); }; const ate = el('button', 'ghost', '其實吃掉了'); ate.dataset.fk = 'bn:ate'; ate.type = 'button'; ate.title = '已過期但其實都吃掉了：記為用完，不算浪費'; ate.onclick = () => { const r = HK.finishExpired(state.items, t, Date.now(), 'used'); state.items = r.items; commit(); snack(`已將 ${r.changed.length} 項記為吃掉了`, '復原', () => { state.items = HK.restoreItems(state.items, r.changed); commit(); }); }; b.append(' ', all, ' ', ate); } const fz = HK.freezeSoon(state.items, t); if (fz.changed.length) { const fb = el('button', 'ghost', `可冷凍的先冷凍（${fz.changed.length}）`); fb.dataset.fk = 'bn:freeze'; fb.type = 'button'; fb.title = `移到冷凍（到期日為保守估算）：${fz.changed.map(i => i.name).join('、')}`; fb.onclick = () => { const r = HK.freezeSoon(state.items, t); state.items = r.items; commit(); snack(HK.freezeText(r.changed), '復原', () => { state.items = HK.restoreItems(state.items, r.changed); commit(); }); }; b.append(' ', fb); } const cp = el('button', 'ghost', '複製清單'); cp.dataset.fk = 'bn:copy'; cp.type = 'button'; cp.title = '複製 7 天內到期的物品（文字）'; cp.onclick = () => copyText(HK.expiringText(state.items, t, 7), '快到期清單'); b.append(' ', cp); if (sampleFn && HK.recipeCandidates(state.items, t).length) { const rc = el('button', 'ghost', '想菜色'); rc.dataset.fk = 'bn:recipe'; rc.type = 'button'; rc.title = '請 Claude 用快到期的食材想幾道家常菜（會使用你的 Claude 額度）'; rc.onclick = openRecipes; b.append(' ', rc); } bn.append(b); }
     if (HK.backupDue(lsGet('hk-backup'), lsGet('hk-backup-since'), state.items.length, t)) { const b = el('div', 'banner', '已經一個月沒備份了，下載一份備份檔比較安心。'); const go = el('button', 'ghost', '現在備份'); go.dataset.fk = 'bn:backup'; go.type = 'button'; go.onclick = () => $('sBackup').click(); const later = el('button', 'ghost', '稍後再說'); later.dataset.fk = 'bn:later'; later.type = 'button'; later.onclick = () => { lsSet('hk-backup-since', t); render(); }; b.append(' ', go, ' ', later); bn.append(b); }
     if (dayFilter) { const b = el('div', 'banner', `只看 ${HK.shortDay(dayFilter, today())} 到期的物品`), x = el('button', 'ghost', '取消篩選'); x.type = 'button'; x.dataset.fk = 'bn:dayx'; x.onclick = () => { dayFilter = ''; render(); }; b.append(' ', x); bn.append(b); }
+    if (estOnly) { const n = active.filter(i => i.estimated).length, b = el('div', 'banner', n ? `只看到期日是估算的物品（${n}）。包裝上有日期的，點開改成包裝上的日期。` : '沒有估算到期日的物品了。'), x = el('button', 'ghost', '取消篩選'); x.type = 'button'; x.dataset.fk = 'bn:estx'; x.onclick = () => { estOnly = false; render(); }; b.append(' ', x); bn.append(b); }
     // 位置篩選
     const chips = $('chips'); chips.textContent = '';
     for (const name of ['全部', ...HK.LOCATIONS.map(l => l.name)]) {
@@ -255,7 +258,7 @@
         li.append(emptyArt('new'), el('h2', '', '還沒有任何物品'), el('div', '', '記下冰箱和家裡會到期的東西，到期前會提醒你。'));
         const a = el('div', 'actions'), add = el('button', 'primary', '新增第一個物品'), sample = el('button', '', '載入範例看看');
         add.onclick = () => openForm(null); sample.onclick = () => { loadSample(); const x = $('list').querySelector('.info'); if (x && focusLost()) x.focus({ preventScroll: true }); }; a.append(add, sample); li.append(a);
-      } else li.append(emptyArt(active.length ? 'search' : 'done'), el('h2', '', active.length ? '沒有符合的物品' : '目前沒有待處理的物品'), el('div', '', active.length ? (dayFilter ? `${HK.shortDay(dayFilter, today())} 沒有到期的物品。` : stFilter ? `目前的條件下沒有「${STATUS_LABEL[stFilter]}」的物品。` : doneHint ? '待處理清單裡沒有。' : '換個關鍵字或位置試試。') : '全部都處理完了！'));
+      } else li.append(emptyArt(active.length ? 'search' : 'done'), el('h2', '', active.length ? '沒有符合的物品' : '目前沒有待處理的物品'), el('div', '', active.length ? (estOnly && !active.some(i => i.estimated) ? '估算的到期日都核對過了。' : dayFilter ? `${HK.shortDay(dayFilter, today())} 沒有到期的物品。` : stFilter ? `目前的條件下沒有「${STATUS_LABEL[stFilter]}」的物品。` : doneHint ? '待處理清單裡沒有。' : '換個關鍵字或位置試試。') : '全部都處理完了！'));
       if (active.length) {
         const a = el('div', 'actions'), clear = el('button', '', '清除搜尋與篩選'); clear.type = 'button';
         clear.onclick = () => { clearFilters(); const x = $('list').querySelector('.info'); if (x) x.focus({ preventScroll: true }); }; a.append(clear); li.append(a);
@@ -785,6 +788,8 @@
     const guessed = r.items.filter(i => i.estimated).length;
     snack(`已加入 ${r.items.length} 項${guessed ? `（${guessed === r.items.length ? '' : `其中 ${guessed} 項`}到期日為估算）` : ''}`, '復原', () => { state.items = state.items.filter(i => !ids.has(i.id)); commit(); });
     noteHiddenBulk(r.items);
+    // 有估算日期:給一個直接去核對的入口(清單列出所有估算項目)
+    if (guessed) { const check = el('button', 'ghost', '核對日期'); check.type = 'button'; check.onclick = () => runSnack(showEstimated); $('snack').append(check); }
   };
   // 一次新增的物品有被目前的搜尋或篩選擋住的:在同一個提示條補上件數與「顯示」(「復原」照舊)
   function noteHiddenBulk(added) {
@@ -937,6 +942,8 @@
       for (const [v, l] of [[String(s.activeCount), '待處理'], [String(s.doneCount), '已處理'], [s.wasteRate === null ? '—' : Math.round(s.wasteRate * 100) + '%', '浪費率']]) { const d = el('div'); d.append(el('b', '', v), el('span', '', l)); big.append(d); }
       body.append(big);
       body.append(el('p', 'note', s.doneCount ? `已處理的 ${s.doneCount} 項中，${s.used} 項在到期前處理、${s.wasted} 項是過期後才處理。` : '浪費率 = 過期後才處理的比例，處理過物品後才會出現。'));
+      const est = state.items.filter(i => !i.done && i.estimated).length;
+      if (est) { const b = el('button', 'estgo', `核對估算的到期日（${est} 項）`); b.type = 'button'; b.onclick = () => { lastFocus.delete($('statWrap')); $('statWrap').hidden = true; showEstimated(); const x = byKey('bn:estx'); if (x) x.focus(); }; body.append(b); }
       if (s.cleanDays !== null) body.append(el('p', 'note', s.cleanDays === 0 ? (s.lastWasted ? '今天有東西過期才處理，明天重新累積無浪費的天數。' : '今天開始累積無浪費的天數。') : `已連續 ${s.cleanDays} 天沒有浪費${s.lastWasted ? '（自上次過期才處理起算）' : ''}，繼續保持！`));
       if (s.doneCount) {
         body.append(el('h2', '', '最近 4 週處理'));
