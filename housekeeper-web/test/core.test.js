@@ -1695,3 +1695,27 @@ test('CSV 往返保留製造日期、溫度、開封資訊;選填欄打錯不丟
   assert.strictEqual(r.skipped, 0);
   assert.deepStrictEqual([r.items[0].mfg, r.items[0].tempC, r.items[0].openedAt], [null, null, null]);
 });
+
+test('CSV 匯入:數量或購買日寫法不標準時保留整列,並指出要核對哪幾項', () => {
+  const T = '2026-12-04';
+  const one = (qty, bought = '') => HK.parseCSV(`名稱,到期日,數量,購買日\n鮮奶,2026-12-20,${qty},${bought}`, T);
+  for (const [cell, n] of [['2盒', 2], ['2 瓶', 2], ['兩瓶', 2], ['十二', 12], ['３', 3], ['', 1]]) {
+    const r = one(cell); assert.strictEqual(r.items[0].quantity, n, cell); assert.deepStrictEqual(r.adjusted, [], cell);
+  }
+  for (const [cell, n] of [['120', 99], ['很多', 1], ['-3', 1], ['半打', 1]]) {
+    const r = one(cell); assert.strictEqual(r.items[0].quantity, n, cell); assert.deepStrictEqual(r.adjusted, ['鮮奶'], cell);
+  }
+  for (const bought of ['12/1', '上週買的']) {
+    const r = one('1', bought); assert.strictEqual(r.items[0].purchase, T); assert.deepStrictEqual(r.adjusted, ['鮮奶']);
+  }
+  const none = one('0'); assert.strictEqual(none.items.length, 0); assert.strictEqual(none.skipped, 1);
+});
+
+test('CSV 匯入:超過列數上限會講出來,不無聲丟掉', () => {
+  const r = HK.parseCSV('名稱,到期日\n' + Array.from({ length: 2005 }, (_, i) => `米${i},2027-01-01`).join('\n'), '2026-12-04');
+  assert.strictEqual(r.items.length, 2000);
+  assert.strictEqual(r.truncated, 5);
+  assert.match(HK.csvText(r), /後面 5 列沒有匯入/);
+  const ok = HK.parseCSV('名稱,到期日\n米,2027-01-01', '2026-12-04');
+  assert.strictEqual(HK.csvText(ok), '已匯入 1 項物品。');
+});

@@ -907,7 +907,7 @@
     const r = HK.parseCSV(HK.decodeCSV(await f.arrayBuffer()), today(), state.items);
     if (!r.ok) { msg.textContent = r.error + '。'; return; }
     const diff = HK.mergeDiff(state.items, r.items);
-    msg.textContent = `已匯入 ${r.items.length} 項物品` + (r.duplicates ? `，${r.duplicates} 項與現有清單重複而略過` : '') + (r.skipped ? `，${r.skipped} 列資料無效（需有名稱與有效到期日）` : '') + '。';
+    msg.textContent = HK.csvText(r);
     if (!diff.added.length) return;
     state.items = diff.list; commit();
     snack(`已匯入 ${diff.added.length} 項`, '復原', () => { state.items = HK.undoMerge(state.items, diff); commit(); msg.textContent = '已復原這次匯入。'; }, UNDO_MS);

@@ -597,6 +597,27 @@
     m = /^(20\d{2})[-/.](\d{1,2})$/.exec(t) || /^(?:民國)?(\d{3,4})年(\d{1,2})月$/.exec(t);
     return (m && monthEnd(year(m[1]), +m[2])) || s;
   }
+  // 數量欄常被寫成「2盒」「兩瓶」「120」:認得出就收,超過 99 記為 99,認不出記 1(adjusted 讓介面講清楚)。
+  // 0 代表手上沒有,原樣交給驗證略過
+  function csvQuantity(cell) {
+    const t = halfWidth(cell).trim();
+    if (!t) return { value: 1, adjusted: false };
+    const m = /^(\d+|[一兩二三四五六七八九十]{1,3})\s*(?:個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根)?$/.exec(t);
+    const n = m ? cnNumber(m[1]) : Math.round(Number(t));
+    if (n === 0) return { value: 0, adjusted: false };
+    if (n >= 1) return { value: Math.min(99, n), adjusted: n > 99 };
+    return { value: 1, adjusted: true };
+  }
+  const CSV_ROWS = 2000;
+  // 匯入結果的說明:略過幾列、哪些欄位改用了預設值、有沒有超過列數上限
+  function csvText(r) {
+    const names = r.adjusted.slice(0, 3).join('、');
+    return `已匯入 ${r.items.length} 項物品`
+      + (r.duplicates ? `，${r.duplicates} 項與現有清單重複而略過` : '')
+      + (r.skipped ? `，${r.skipped} 列資料無效而略過（需有名稱與有效到期日，數量不可為 0）` : '') + '。'
+      + (r.adjusted.length ? `有 ${r.adjusted.length} 項的數量或購買日讀不懂，請核對：${names}${r.adjusted.length > 3 ? ' 等' : ''}（讀不懂的數量記 1、超過 99 記 99、購買日記今天）。` : '')
+      + (r.truncated ? `一次最多讀 ${CSV_ROWS} 列，後面 ${r.truncated} 列沒有匯入。` : '');
+  }
   function parseCSV(text, today, existing = []) {
     const rows = parseCSVRows(text);
     if (!rows.length) return { ok: false, error: '檔案是空的', items: [], skipped: 0, duplicates: 0 };
@@ -607,13 +628,14 @@
     // 分兩批登記的同品項、處理過多次的紀錄都會保留;同一份檔案重複匯入不會翻倍
     const keyOf = i => [i.name, i.location, i.expiry].join('|'), pendingLeft = new Map(), doneLeft = new Map();
     for (const i of existing) { const m = i.done ? doneLeft : pendingLeft; m.set(keyOf(i), (m.get(keyOf(i)) || 0) + 1); }
-    const items = []; let skipped = 0, duplicates = 0;
-    for (const r of rows.slice(1).slice(0, 2000)) {
+    const items = [], adjusted = []; let skipped = 0, duplicates = 0;
+    for (const r of rows.slice(1, CSV_ROWS + 1)) {
       const done = get(r, '已處理') === '是';
       // 選填欄位打錯(日期認不得、製造日晚於到期日、溫度超出範圍)只丟掉那一格,不要整列略過
       const expiry = looseDate(get(r, '到期日')), day = n => { const v = looseDate(get(r, n)); return parseDay(v) === null ? null : v; };
       const made = day('製造日期'), temp = halfWidth(get(r, '存放溫度')), openedAt = day('開封日');
-      const res = makeItem({ name: get(r, '名稱'), category: get(r, '類別'), location: get(r, '位置'), quantity: halfWidth(get(r, '數量')) || 1, purchase: looseDate(get(r, '購買日')) || today, expiry, estimated: get(r, '到期日為估算') === '是', notes: get(r, '備註'),
+      const qty = csvQuantity(get(r, '數量')), bought = day('購買日'), badBought = !bought && !!get(r, '購買日');
+      const res = makeItem({ name: get(r, '名稱'), category: get(r, '類別'), location: get(r, '位置'), quantity: qty.value, purchase: bought || today, expiry, estimated: get(r, '到期日為估算') === '是', notes: get(r, '備註'),
         mfg: made && !(parseDay(made) > parseDay(expiry)) ? made : null, tempC: temp !== '' && Number(temp) >= -50 && Number(temp) <= 60 ? temp : null,
         openDays: get(r, '開封後天數'), openedAt, expiryBeforeOpen: openedAt && day('開封前到期日') }, today);
       if (!res.item) { skipped++; continue; }
@@ -625,8 +647,9 @@
         res.item.done = true; res.item.doneAt = t === null ? null : new Date(day + 'T12:00:00').getTime(); res.item.outcome = get(r, '處理結果') === '浪費' ? 'wasted' : 'used';
       }
       items.push(res.item);
+      if (qty.adjusted || badBought) adjusted.push(res.item.name);
     }
-    return { ok: true, items, skipped, duplicates };
+    return { ok: true, items, skipped, duplicates, adjusted, truncated: Math.max(0, rows.length - 1 - CSV_ROWS) };
   }
 
   // ---- JSON 備份:匯出/匯入,匯入時逐筆驗證,壞資料略過並回報 ----
@@ -1305,7 +1328,7 @@ ${lines}
     return { days, overdue, later };
   }
 
-  const api = { keepUntouched, estAfterTyping, photoResize, unreadDateText, scanFill, aiError, pasteToLine, weekdayName, pendingOnList, onHand, onHandText, stockedHits, stockedText, reopenItem, doneMark, finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, syncRetryDelay, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, sameContent, mergeStates, syncPlan, nextStamp, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, parseShopInput, addShopping, stepShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanHints, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
+  const api = { csvText, keepUntouched, estAfterTyping, photoResize, unreadDateText, scanFill, aiError, pasteToLine, weekdayName, pendingOnList, onHand, onHandText, stockedHits, stockedText, reopenItem, doneMark, finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, syncRetryDelay, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, sameContent, mergeStates, syncPlan, nextStamp, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, parseShopInput, addShopping, stepShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanHints, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.HK = api;
 })();
