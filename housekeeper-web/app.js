@@ -539,7 +539,15 @@
     $('bulkFromForm').hidden = !!item || !!pre; $('formWrap').hidden = false; opened = formValues(); openedItem = item ? readForm().item : null; openedOutcome = $('fOutcome').value; if (!item) setTimeout(() => $('fName').focus(), 50);
   }
   // 輸入已用過的名稱:帶入上次的類別/位置/保存天數(只在新增、且到期日還沒填時)
-  $('fName').addEventListener('change', () => {
+  // 打完品名直接按下面的按鈕時,change 在按下瞬間就觸發;立刻帶入建議會讓版面下移,放開時已經不在按鈕上,
+  // 那一下就沒反應。所以按著按鈕時先記著,等點擊成立(在按鈕自己的處理之前)或放開後才帶入
+  let held = false, nameLater = false;
+  const flushName = () => { held = false; if (!nameLater) return; nameLater = false; applyName(); };
+  document.addEventListener('mousedown', e => { held = !!(e.target.closest && e.target.closest('button, label, input[type=checkbox]')); }, true);
+  document.addEventListener('click', flushName, true);
+  document.addEventListener('mouseup', () => setTimeout(flushName, 0), true);
+  $('fName').addEventListener('change', () => { if (held) nameLater = true; else applyName(); });
+  function applyName() {
     if (editing) return;
     if (autoExp && $('fExpiry').value === autoExp) { $('fExpiry').value = ''; $('fEst').checked = false; }
     if (autoOpen && $('fOpenDays').value === autoOpen) $('fOpenDays').value = '';
@@ -560,7 +568,7 @@
     if (r.expiry && !$('fExpiry').value) { $('fExpiry').value = autoExp = r.expiry; $('fEst').checked = true; m.textContent = `已依上次帶入（保存約 ${r.shelfDays} 天，標為估算），請對照包裝確認`; }
     else m.textContent = '已依上次帶入類別與位置';
     m.hidden = false; syncOpened();
-  });
+  }
   function reestimate() {
     if (editing || !autoExp || $('fExpiry').value !== autoExp) return;
     const next = HK.estimateExpiry($('fName').value, $('fCat').value, $('fLoc').value, $('fPurchase').value || today(), state.items);
@@ -667,7 +675,13 @@
   const SCAN_HINT = $('scanMsg').textContent, EDIT_HINT = '拍下包裝上的日期，只會更新到期日與製造日期（會使用你的 Claude 額度）。';
   function stopScan() { if (!scanCtl) return; scanCtl.abort(); scanCtl = null; $('scanBtn').textContent = SCAN_LABEL; $('scanMsg').textContent = ''; }
   function stopBulkScan() { if (!bulkCtl) return; bulkCtl.abort(); bulkCtl = null; $('bulkScan').textContent = BULK_LABEL; $('bulkScanMsg').textContent = ''; }
-  const closeBulk = () => { dropGuard(); stopBulkScan(); $('bulkWrap').hidden = true; };
+  const closeBulk = () => { dropGuard(); stopBulkScan(); dropDraft(); $('bulkWrap').hidden = true; }; // 取消、放棄、加入都算處理完了
+  const DRAFT = 'hk-bulk-draft';
+  const dropDraft = () => { try { localStorage.removeItem(DRAFT); } catch (e) {} };
+  function saveDraft() {
+    const text = $('bulkText').value;
+    if (text.trim()) lsSet(DRAFT, JSON.stringify({ text, day: today(), hints: scanHints })); else dropDraft();
+  }
   function showThumb(f) {
     try { if (thumbUrl) URL.revokeObjectURL(thumbUrl); thumbUrl = URL.createObjectURL(f); const t = $('scanThumb'); t.src = thumbUrl; t.hidden = false; } catch (e) { /* 預覽失敗不影響辨識 */ }
   }
@@ -725,7 +739,7 @@
       if (bulkCtl !== ctl) return;
       const list = HK.parseScanMulti(raw, today(), state.items);
       if (!list.length) { msg.textContent = '沒有認出商品，請換一張或手動輸入。'; return; }
-      const cur = $('bulkText').value.trim(); $('bulkText').value = (cur ? cur + '\n' : '') + HK.scanToBulkText(list); HK.scanHints(list, scanHints); bulkSync();
+      const cur = $('bulkText').value.trim(); $('bulkText').value = (cur ? cur + '\n' : '') + HK.scanToBulkText(list); HK.scanHints(list, scanHints); saveDraft(); bulkSync();
       msg.textContent = `認出 ${list.length} 項，已加到上方文字框，請檢查後再加入（沒看到日期的會用品名估算）。`;
     } catch (err) { if (bulkCtl === ctl) aiFailed(ctl.signal.aborted ? { code: 'cancelled' } : err, 'scan', msg, btn, $('bulkText')); }
     finally { if (bulkCtl === ctl) { bulkCtl = null; btn.textContent = BULK_LABEL; } }
@@ -776,9 +790,20 @@
     if (r.skipped.length) lines.push(`略過無法辨識的：${r.skipped.slice(0, 3).join('、')}${r.skipped.length > 3 ? ` 等 ${r.skipped.length} 行` : ''}`);
     $('bulkPrev').textContent = lines.join('\n'); $('bulkSave').disabled = !r.items.length;
   };
-  $('bulkFromForm').onclick = () => { closeForm(); $('bulkOpen').onclick(); };
-  $('bulkOpen').onclick = () => { $('bulkText').value = ''; $('bulkScanMsg').textContent = ''; $('bulkScanBox').hidden = !sampleFn || noPhotos; scanHints = {}; bulkSync(); $('bulkWrap').hidden = false; setTimeout(() => $('bulkText').focus(), 50); };
-  $('bulkText').oninput = bulkSync;
+  $('bulkFromForm').onclick = () => {
+    const line = HK.formToBulkLine({ name: $('fName').value, quantity: $('fQty').value, expiry: $('fExpiry').value, estimated: $('fEst').checked, location: $('fLoc').value }, today(), state.items);
+    closeForm(); openBulk(line);
+  };
+  function openBulk(line = '') {
+    const draft = HK.readDraft(lsGet(DRAFT), today());
+    $('bulkText').value = HK.appendLine(draft ? draft.text : '', line); scanHints = draft ? draft.hints : {};
+    $('bulkDraft').hidden = !draft; $('bulkDraftMsg').textContent = draft ? HK.draftText(draft, today()) : '';
+    saveDraft();
+    $('bulkScanMsg').textContent = ''; $('bulkScanBox').hidden = !sampleFn || noPhotos; bulkSync(); $('bulkWrap').hidden = false; setTimeout(() => $('bulkText').focus(), 50);
+  }
+  $('bulkOpen').onclick = () => openBulk();
+  $('bulkClear').onclick = () => { $('bulkText').value = ''; scanHints = {}; $('bulkDraft').hidden = true; saveDraft(); bulkSync(); $('bulkText').focus(); announce('已清空'); };
+  $('bulkText').oninput = () => { saveDraft(); bulkSync(); };
   $('bulkCancel').onclick = closeBulk;
   onBackdrop('bulkWrap', () => dismissBulk());
   $('bulkSave').onclick = () => {

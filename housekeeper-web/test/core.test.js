@@ -1739,3 +1739,38 @@ test('CSV 匯入:在試算表改過位置或冷凍前欄位讀不懂,就不帶�
     assert.strictEqual(HK.parseCSV(head + row, '2026-12-05').items[0].locationBeforeFreeze, undefined, row);
   }
 });
+
+test('一次新增草稿:當天與隔幾天接回,太舊或壞掉的丟掉', () => {
+  const raw = (day, text = '鮮奶 x2', hints) => JSON.stringify({ day, text, hints });
+  assert.strictEqual(HK.readDraft(raw('2026-12-05'), '2026-12-05').text, '鮮奶 x2');
+  assert.ok(HK.readDraft(raw('2026-11-28'), '2026-12-05'));
+  assert.strictEqual(HK.readDraft(raw('2026-11-27'), '2026-12-05'), null);
+  assert.strictEqual(HK.readDraft(raw('2026-12-06'), '2026-12-05'), null);
+  for (const bad of [null, '', 'x{', '{}', raw('2026-12-05', '  '), raw('abc')]) assert.strictEqual(HK.readDraft(bad, '2026-12-05'), null);
+  assert.deepStrictEqual(HK.readDraft(raw('2026-12-05', 'a', { a: '蔬菜', b: '亂填' }), '2026-12-05').hints, { a: '蔬菜' });
+  assert.strictEqual(HK.draftText({ day: '2026-12-05' }, '2026-12-05'), '接回剛才還沒加入的內容。');
+  assert.match(HK.draftText({ day: '2026-12-03' }, '2026-12-05'), /12\/3.*從今天算/);
+});
+
+test('單筆表單帶到一次新增:貼回解析得到同樣的品名、數量、日期、位置', () => {
+  const today = '2026-12-05';
+  const cases = [
+    { name: '鮮奶', quantity: '2', expiry: '2026-12-12', estimated: false, location: '冷藏' },
+    { name: '雞胸肉', quantity: '1', expiry: '2027-01-03', estimated: false, location: '冷凍' },
+    { name: '維他命B12', quantity: '1', expiry: '2027-05-31', estimated: false, location: '藥箱' },
+    { name: '衛生紙', quantity: '3', expiry: '', estimated: false, location: '常溫' },
+  ];
+  for (const c of cases) {
+    const got = HK.parseBulk(HK.formToBulkLine(c, today), today).items;
+    assert.strictEqual(got.length, 1, c.name);
+    assert.deepStrictEqual([got[0].name, got[0].quantity, got[0].location], [c.name, +c.quantity, c.location]);
+    if (c.expiry) assert.deepStrictEqual([got[0].expiry, got[0].estimated], [c.expiry, false]);
+  }
+  // 估算的日期不當成包裝日期帶過去
+  assert.strictEqual(HK.formToBulkLine({ name: '鮮奶', quantity: 1, expiry: '2026-12-12', estimated: true, location: '冷藏' }, today), '鮮奶');
+  assert.strictEqual(HK.formToBulkLine({ name: '  ' }, today), '');
+  assert.strictEqual(HK.appendLine('', '鮮奶'), '鮮奶');
+  assert.strictEqual(HK.appendLine('雞蛋\n', '鮮奶'), '雞蛋\n鮮奶');
+  assert.strictEqual(HK.appendLine('鮮奶\n雞蛋', '鮮奶'), '鮮奶\n雞蛋');
+  assert.strictEqual(HK.appendLine('雞蛋', ''), '雞蛋');
+});
