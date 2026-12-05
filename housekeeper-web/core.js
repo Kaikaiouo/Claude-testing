@@ -595,7 +595,9 @@
     let m = /^(?:民國)?(\d{3,4})([-/.])(\d{1,2})\2(\d{1,2})$/.exec(t) || /^(?:民國)?(\d{3,4})(年)(\d{1,2})月(\d{1,2})[日號]$/.exec(t) || /^(20\d{2})()(\d{2})(\d{2})$/.exec(t);
     if (m) return `${year(m[1])}-${pad(+m[3])}-${pad(+m[4])}`;
     m = /^(20\d{2})[-/.](\d{1,2})$/.exec(t) || /^(?:民國)?(\d{3,4})年(\d{1,2})月$/.exec(t);
-    return (m && monthEnd(year(m[1]), +m[2])) || s;
+    if (m) return monthEnd(year(m[1]), +m[2]) || s;
+    m = /^(\d{1,2})[-/.](20\d{2})$/.exec(t);
+    return (m && monthEnd(+m[2], +m[1])) || s;
   }
   // 數量欄常被寫成「2盒」「兩瓶」「120」:認得出就收,超過 99 記為 99,認不出記 1(adjusted 讓介面講清楚)。
   // 0 代表手上沒有,原樣交給驗證略過
@@ -1113,11 +1115,18 @@
     return null;
   }
   // 從行尾取出到期日:「12/3」「12月3號」「115/12/3」(民國)「20261203」,前面可有「有效期限:」,外面可有括號
-  const DATE_LABEL = '(?:有效期限|有效日期|有效期至|有效期|有效至|保存期限|保存期|保存至|保存到|賞味期限|賞味期|過期日期|過期日|到期日|效期|期限|到期|exp(?:iry)?\\.?)';
+  const DATE_LABEL = '(?:有效期限|有效日期|有效期至|有效期|有效至|保存期限|保存期|保存至|保存到|賞味期限|賞味期|過期日期|過期日|到期日|效期|期限|到期|best before|use by|exp(?:iry)?\\.?)';
   const DATE_TAIL = new RegExp(`^(.*?)\\s*[(\\uff08【]?\\s*(?:${DATE_LABEL}\\s*[:\\uff1a]?\\s*)?(?:(?:民國)?\\s*(?<!\\d)(\\d{4}|1\\d{2})[-/.年])?(?<!\\d)(\\d{1,2})[-/.月](\\d{1,2})[日號]?\\s*(?:前|止|到期|過期)?\\s*[)\\uff09】]?$`, 'i');
   const DATE_SOLID = new RegExp(`^(.*?)(?:\\s+|${DATE_LABEL}\\s*[:\\uff1a]?\\s*)(20\\d{2})(\\d{2})(\\d{2})$`, 'i');
   // 只標年月(藥品、保養品常見):「2027/05」「2027年5月」「115年5月」,與拍照辨識相同,取該月最後一天
-  const DATE_MONTH = new RegExp(`^(.*?)(?:\\s+|${DATE_LABEL}\\s*[:\\uff1a]?\\s*)(?:(?:民國)?(1\\d{2})年(\\d{1,2})月|(20\\d{2})[-/.年](\\d{1,2})月?)\\s*(?:到期|過期)?$`, 'i');
+  const DATE_MONTH = new RegExp(`^(.*?)(?:\\s+|${DATE_LABEL}\\s*[:\\uff1a]?\\s*)(?:(?:民國)?(1\\d{2})年(\\d{1,2})月|(20\\d{2})[-/.年](\\d{1,2})月?|(\\d{1,2})[-/.](20\\d{2}))\\s*(?:到期|過期)?$`, 'i');
+  // 年份寫在最後(進口品、美式或歐式):只有看得出哪個是月、哪個是日才認,「05/12/2026」不猜
+  const DATE_YEAR_LAST = new RegExp(`^(.*?)(?:\\s+|${DATE_LABEL}\\s*[:\\uff1a]?\\s*)(\\d{1,2})([-/.])(\\d{1,2})\\3(20\\d{2})\\s*(?:到期|過期)?$`, 'i');
+  function yearLast(a, b, y) {
+    const md = a <= 12 && (b > 12 || a === b) ? [a, b] : b <= 12 && a > 12 ? [b, a] : null;
+    const s = md && `${y}-${pad(md[0])}-${pad(md[1])}`;
+    return s && parseDay(s) !== null ? s : null;
+  }
   // 口語日期:一定要跟品名隔開(空格或「到期日:」之類的標籤),免得切到品名
   const DATE_REL = new RegExp(`^(.*?)(?:\\s+|${DATE_LABEL}\\s*[:\\uff1a]?\\s*)(今天|明天|大後天|後天|(\\d{1,3}|[一二兩三四五六七八九十]{1,3})天後|(?:還有|剩下|剩)(\\d{1,3}|[一二兩三四五六七八九十]{1,3})天)\\s*(?:到期|過期)?$`, 'i');
   // 星期寫法,同樣要和品名隔開:「週五」=今天起最近的週五;「這週五」=本週(週一起算,可能已過);「下週五」=下一週;「週末」取週六
@@ -1185,7 +1194,12 @@
     }
     const mm = DATE_MONTH.exec(text);
     if (mm) {
-      const name = stripLabel(mm[1]), date = monthEnd(mm[2] ? +mm[2] + 1911 : +mm[4], +(mm[3] || mm[5]));
+      const name = stripLabel(mm[1]), date = monthEnd(mm[2] ? +mm[2] + 1911 : +(mm[4] || mm[7]), +(mm[3] || mm[5] || mm[6]));
+      return name && date ? { name, date } : null;
+    }
+    const yl = DATE_YEAR_LAST.exec(text);
+    if (yl) {
+      const name = stripLabel(yl[1]), date = yearLast(+yl[2], +yl[4], yl[5]);
       return name && date ? { name, date } : null;
     }
     const m = DATE_SOLID.exec(text) || DATE_TAIL.exec(text); if (!m) return null;
@@ -1194,6 +1208,37 @@
     const date = bulkDate(year, m[3], m[4], today);
     return date ? { name, date } : null;
   }
+  // 「製造日期 12/1」「12/3 買的」不是到期日:分開記成製造日期、購買日。
+  // 「製造」「購買」這類短詞要和品名隔開(「日本製造」是品名)
+  const ANY_DATE = '(?:(?:(?:民國)?(?:20\\d{2}|1\\d{2})[-/.年])?(?<!\\d)\\d{1,2}[-/.月]\\d{1,2}[日號]?(?:[-/.]20\\d{2})?|(?<!\\d)20\\d{6}|(?<!\\d)\\d{1,2}[-/.]20\\d{2})(?![\\d/.-])';
+  const APART = '(?<![^\\s(\\uff08])'; // 前面是開頭、空格或左括號
+  const otherDate = (long, short) => new RegExp(`(?:(?:${long})|${APART}(?:${short}))\\s*[:\\uff1a]?\\s*(${ANY_DATE})`, 'i');
+  const otherDateAfter = words => new RegExp(`${APART}(${ANY_DATE})\\s*(?:${words})(?![^\\s)\\uff09])`, 'i');
+  const MFG_DATE = [otherDate('製造日期|製造日|生產日期|出廠日期', '製造|mfg\\.?|mfd\\.?'), otherDateAfter('製造')];
+  const BUY_DATE = [otherDate('購買日期|購買日|購入日期|購入日', '購買|購入'), otherDateAfter('購買|購入|買的|買')];
+  // 沒讀成製造/購買日的(日期寫法不明、未來的日期)和開封日:整行略過讓使用者改,不能默默當到期日
+  const NOT_EXPIRY = [otherDate('製造日期|製造日|生產日期|出廠日期|購買日期|購買日|購入日|開封日', '製造|mfg\\.?|mfd\\.?|購買|購入|開封'), otherDateAfter('製造|購買|購入|買的|買|開封')];
+  // 已經發生的日子:沒寫年份取今天以前最近的一次;只有年月算當月 1 號;未來的日期回傳 null
+  function pastDay(text, today) {
+    const t = text.replace(/[日號]$/, '');
+    let m, s = null;
+    if ((m = /^(?:民國)?(20\d{2}|1\d{2})[-/.年](\d{1,2})[-/.月](\d{1,2})$/.exec(t) || /^(20\d{2})(\d{2})(\d{2})$/.exec(t))) s = `${m[1].length === 3 ? +m[1] + 1911 : m[1]}-${pad(+m[2])}-${pad(+m[3])}`;
+    else if ((m = /^(\d{1,2})([-/.])(\d{1,2})\2(20\d{2})$/.exec(t))) s = yearLast(+m[1], +m[3], m[4]);
+    else if ((m = /^(\d{1,2})[-/.](20\d{2})$/.exec(t))) s = `${m[2]}-${pad(+m[1])}-01`;
+    else if ((m = /^(\d{1,2})[-/.月](\d{1,2})$/.exec(t))) {
+      const y = +today.slice(0, 4);
+      s = [y, y - 1].map(yy => `${yy}-${pad(+m[1])}-${pad(+m[2])}`).find(d => parseDay(d) !== null && d <= today) || null;
+    }
+    return s && parseDay(s) !== null && s <= today ? s : null;
+  }
+  function takePast(line, patterns, today) {
+    for (const re of patterns) {
+      const m = re.exec(line), date = m && pastDay(m[1], today);
+      if (date) return { date, line: `${line.slice(0, m.index)} ${line.slice(m.index + m[0].length)}`.replace(/[(\uff08]\s*[)\uff09]/g, ' ').replace(/\s+/g, ' ').trim() };
+    }
+    return { date: null, line };
+  }
+
   // 中文數量與寫在前面的數量:「鮮奶兩瓶」→「鮮奶 2瓶」、「兩瓶鮮奶」「2盒雞蛋」→「鮮奶 x2」。
   // 一定要接量詞才算(三明治、五花肉、九層塔是品名);「一條根」「四個月…」「五片裝…」也不是數量
   const MEASURE = '(?:個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根)';
@@ -1226,11 +1271,18 @@
   }
   // 品名結尾留著像日期、但指哪天不確定的寫法:到期日其實是估算的,預覽要講清楚。
   // 「5號」(電池尺寸)、「6個月」(適用月齡)太容易誤報,不列
-  const VAGUE_DATE = /\s(?:下個?月|下(?:個)?(?:週|周|星期|禮拜)|明年(?:\d{1,2}月)?|\d{1,2}日|\d{1,3}天內)$/;
+  const VAGUE_DATE = /\s(?:下個?月|下(?:個)?(?:週|周|星期|禮拜)|明年(?:\d{1,2}月)?|\d{1,2}日|\d{1,3}天內|\d{1,2}[-/.]\d{1,2}[-/.]20\d{2})$/;
   function unreadDateText(items, today) {
     const odd = (items || []).filter(i => i.estimated && VAGUE_DATE.test(i.name));
     if (!odd.length) return '';
     return `沒有讀成到期日（先用估算）：${odd.slice(0, 3).map(i => i.name).join('、')}${odd.length > 3 ? ` 等 ${odd.length} 項` : ''}。請改寫成明確日期，例如「${shortDay(addDays(today, 7), today)}」。`;
+  }
+
+  // 只寫了製造日期:到期日是從購買日估的,放了一陣子的東西會估得太晚,要講清楚
+  function mfgOnlyText(items) {
+    const only = (items || []).filter(i => i.mfg && i.estimated);
+    if (!only.length) return '';
+    return `只有製造日期：${only.slice(0, 3).map(i => i.name).join('、')}${only.length > 3 ? ` 等 ${only.length} 項` : ''}。到期日是估算，請對照包裝；有標有效日期請一起打上。`;
   }
 
   // history:以前的物品,同名的沿用上次的類別、位置與保存天數;hints:拍照辨識到的類別(scanHints)
@@ -1251,6 +1303,9 @@
       // 沒打 @ 但單獨隔開寫了位置(「豆腐 12/3 冷凍」):當作指定位置,否則日期會跟著黏在品名裡
       const word = !lm && name.match(new RegExp(`\\s+(${LOC_WORD})(?=\\s|$)`));
       if (word) { forceLoc = locName(word[1]); name = (name.slice(0, word.index) + name.slice(word.index + word[0].length)).trim(); }
+      const made = takePast(name, MFG_DATE, today), bought = takePast(made.line, BUY_DATE, today);
+      name = bought.line;
+      if (NOT_EXPIRY.some(re => re.test(name))) { skipped.push(raw); continue; }
       // 日期後面又寫數量(「鮮奶 12/3 x2」「鮮奶 12/3 2瓶」):先把數量拿掉,日期才在結尾
       name = dateLast(normalizeCount(name));
       let counted = false;
@@ -1267,15 +1322,16 @@
       name = name.trim().replace(/(?<=[^\d\s])\s*[:\uff1a]$/, '');
       if (!name || /[\d]\s*[\/.\-:]\s*$|[\/.\-:]$/.test(name) || name.length > 40 || !(qty >= 1 && qty <= 99)) { skipped.push(raw); continue; }
       // 同名但到期日或指定的存放位置不同,是兩批東西,分開記(併在一起會弄丟其中一個日期)
-      const key = [name.replace(/\s+/g, '').toLowerCase(), given || '', forceLoc || ''].join('|'), prev = map.get(key);
+      const key = [name.replace(/\s+/g, '').toLowerCase(), given || '', forceLoc || '', made.date || '', bought.date || ''].join('|'), prev = map.get(key);
       if (prev) { prev.quantity = Math.min(99, prev.quantity + qty); continue; }
       const past = recallItem(history, name, today), hint = hints[nameKey(name)];
       const guessed = past || guessCategory(name) || (hint ? { category: hint, location: '冷藏' } : null);
       let g = guessed || { category: '其他', location: '冷藏' };
       if (forceLoc && forceLoc !== g.location) g = { category: g.category, location: forceLoc };
       const loc = LOCATIONS.find(l => l.name === g.location);
-      const exp = given || estimateExpiry(name, g.category, g.location, today, history);
-      const r = makeItem({ name, category: g.category, location: g.location, quantity: qty, purchase: today, expiry: exp, estimated: !given || guessedDates.has(`${name}|${given}`), tempC: loc && loc.tempC !== null ? loc.tempC : '' }, today);
+      const purchase = bought.date || today;
+      const exp = given || estimateExpiry(name, g.category, g.location, purchase, history);
+      const r = makeItem({ name, category: g.category, location: g.location, quantity: qty, purchase, mfg: made.date && !(given && made.date > given) ? made.date : null, expiry: exp, estimated: !given || guessedDates.has(`${name}|${given}`), tempC: loc && loc.tempC !== null ? loc.tempC : '' }, today);
       if (r.item) { map.set(key, r.item); if (!guessed && !given) unknown.add(r.item.id); } else skipped.push(raw);
       if (map.size >= 50) break;
     }
@@ -1369,7 +1425,7 @@ ${lines}
     return { days, overdue, later };
   }
 
-  const api = { readDraft, draftText, formToBulkLine, appendLine, csvText, keepUntouched, estAfterTyping, photoResize, unreadDateText, scanFill, aiError, pasteToLine, weekdayName, pendingOnList, onHand, onHandText, stockedHits, stockedText, reopenItem, doneMark, finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, syncRetryDelay, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, sameContent, mergeStates, syncPlan, nextStamp, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, parseShopInput, addShopping, stepShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanHints, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
+  const api = { mfgOnlyText, readDraft, draftText, formToBulkLine, appendLine, csvText, keepUntouched, estAfterTyping, photoResize, unreadDateText, scanFill, aiError, pasteToLine, weekdayName, pendingOnList, onHand, onHandText, stockedHits, stockedText, reopenItem, doneMark, finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, syncRetryDelay, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, sameContent, mergeStates, syncPlan, nextStamp, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, parseShopInput, addShopping, stepShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanHints, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.HK = api;
 })();

@@ -1774,3 +1774,44 @@ test('單筆表單帶到一次新增:貼回解析得到同樣的品名、數量�
   assert.strictEqual(HK.appendLine('鮮奶\n雞蛋', '鮮奶'), '鮮奶\n雞蛋');
   assert.strictEqual(HK.appendLine('雞蛋', ''), '雞蛋');
 });
+
+test('parseBulk:製造日期、購買日不會被當成到期日', () => {
+  const T0 = '2026-12-05', one = s => HK.parseBulk(s, T0).items[0];
+  for (const s of ['牛奶 製造日期 12/1', '牛奶 製造日期：2026/12/1', '牛奶製造日期2026/12/1', '牛奶 製造 115/12/1', '牛奶 MFG 20261201', '牛奶 12/1製造', '牛奶 (製造日期 12/1)', '牛奶 生產日期 12/1']) {
+    const i = one(s);
+    assert.deepEqual([i.name, i.mfg, i.estimated], ['牛奶', '2026-12-01', true], s);
+    assert.ok(i.expiry > T0, s);
+  }
+  const both = one('牛奶 製造12/1 到期12/15 x2');
+  assert.deepEqual([both.name, both.quantity, both.mfg, both.expiry, both.estimated], ['牛奶', 2, '2026-12-01', '2026-12-15', false]);
+  // 沒寫年份的製造日取過去最近一次
+  assert.equal(one('餅乾 製造 12/20').mfg, '2025-12-20');
+  for (const s of ['吐司 購買日 12/3', '吐司 12/3買的', '吐司 12/3購入', '吐司 購入 12/3']) {
+    const i = one(s);
+    assert.deepEqual([i.name, i.purchase, i.expiry, i.estimated], ['吐司', '2026-12-03', HK.estimateExpiry('吐司', i.category, i.location, '2026-12-03'), true], s);
+  }
+  // 開封日、未來或看不懂的製造日:整行略過,不能默默當到期日
+  for (const s of ['牛奶 開封 12/1', '牛奶 12/1開封', '牛奶 製造日期 2027/1/1', '牛奶 MFG 05/12/2026']) {
+    const r = HK.parseBulk(s, T0);
+    assert.deepEqual([r.items.length, r.skipped.length], [0, 1], s);
+  }
+  // 品名裡的「製造」不受影響
+  assert.deepEqual([one('日本製造 12/10').name, one('日本製造 12/10').expiry], ['日本製造', '2026-12-10']);
+  assert.match(HK.mfgOnlyText([one('牛奶 製造 12/1')]), /只有製造日期：牛奶/);
+  assert.equal(HK.mfgOnlyText([both]), '');
+});
+
+test('日期:月在前年在後、日月年看得出順序時才認', () => {
+  const T0 = '2026-12-05', one = s => HK.parseBulk(s, T0).items[0];
+  const pick = s => [one(s).name, one(s).expiry, one(s).estimated];
+  assert.deepEqual(pick('感冒藥 EXP 03/2028'), ['感冒藥', '2028-03-31', false]);
+  assert.deepEqual(pick('感冒藥 3.2028'), ['感冒藥', '2028-03-31', false]);
+  assert.deepEqual(pick('牛奶 12/20/2026'), ['牛奶', '2026-12-20', false]);
+  assert.deepEqual(pick('牛奶 20/12/2026'), ['牛奶', '2026-12-20', false]);
+  assert.deepEqual(pick('牛奶 best before 2027/1/5'), ['牛奶', '2027-01-05', false]);
+  const odd = HK.parseBulk('牛奶 05/12/2026', T0).items;
+  assert.equal(odd[0].estimated, true);
+  assert.match(HK.unreadDateText(odd, T0), /沒有讀成到期日/);
+  const csv = HK.parseCSV('名稱,到期日\n藥膏,03/2028\n', T0);
+  assert.equal(csv.items[0].expiry, '2028-03-31');
+});

@@ -777,7 +777,7 @@
     const r = bulkParse(), lines = [];
     if (r.items.length) {
       lines.push(`將加入 ${r.items.length} 項：`);
-      for (const i of r.items.slice(0, 8)) lines.push(`${i.name}×${i.quantity}（${i.location}・${HK.shortDay(i.expiry, today())} 週${HK.weekdayName(i.expiry)}到期${i.estimated ? '，估算' : ''}）`);
+      for (const i of r.items.slice(0, 8)) lines.push(`${i.name}×${i.quantity}（${i.location}・${HK.shortDay(i.expiry, today())} 週${HK.weekdayName(i.expiry)}到期${i.estimated ? '，估算' : ''}${i.mfg ? `，${HK.shortDay(i.mfg, today())} 製造` : ''}${i.purchase !== today() ? `，${HK.shortDay(i.purchase, today())} 購買` : ''}）`);
       if (r.items.length > 8) lines.push(`…還有 ${r.items.length - 8} 項`);
     }
     const odd = r.items.filter(i => r.unknown.has(i.id));
@@ -786,6 +786,7 @@
       lines.push(`認不出類別：${odd.slice(0, 3).map(i => i.name).join('、')}${odd.length > 3 ? ` 等 ${odd.length} 項` : ''}，暫估 ${days} 天，可能不準。知道日期請接在後面，例如「${odd[0].name} ${HK.shortDay(HK.addDays(today(), 7), today())}」。`);
     }
     const unread = HK.unreadDateText(r.items, today()); if (unread) lines.push(unread);
+    const mfgOnly = HK.mfgOnlyText(r.items); if (mfgOnly) lines.push(mfgOnly);
     const have = HK.stockedText(HK.stockedHits(r.items, state.items), today()); if (have) lines.push(have);
     if (r.skipped.length) lines.push(`略過無法辨識的：${r.skipped.slice(0, 3).join('、')}${r.skipped.length > 3 ? ` 等 ${r.skipped.length} 行` : ''}`);
     $('bulkPrev').textContent = lines.join('\n'); $('bulkSave').disabled = !r.items.length;
