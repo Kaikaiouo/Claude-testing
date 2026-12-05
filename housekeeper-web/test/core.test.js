@@ -1886,3 +1886,31 @@ test('discardItem:還沒過期就丟掉算浪費,文字寫「丟掉」;過期的
   assert.strictEqual(HK.stats([early], '2026-12-03').wasted, 1);
   assert.strictEqual(HK.reopenItem(early).outcome, undefined);
 });
+
+test('discardOne:只丟 1 個時拆出一筆浪費,其餘數量減 1;不重複計入常買', () => {
+  const at = new Date('2026-12-03T12:00:00').getTime();
+  const eggs = HK.makeItem({ name: '雞蛋', category: '其他', location: '冷藏', quantity: 6, expiry: '2026-12-10' }, '2026-12-01', 'e').item;
+  const r = HK.discardOne(eggs, 't', at);
+  assert.strictEqual(r.rest.quantity, 5);
+  assert.strictEqual(r.rest.done, false);
+  assert.deepStrictEqual([r.tossed.id, r.tossed.quantity, r.tossed.done, r.tossed.outcome, r.tossed.splitFrom], ['t', 1, true, 'wasted', 'e']);
+  assert.strictEqual(eggs.quantity, 6);
+  assert.strictEqual(HK.doneNote(r.tossed, '2026-12-03'), '12/3 丟掉');
+  assert.strictEqual(HK.stats([r.rest, r.tossed], '2026-12-03').wasted, 1);
+  assert.deepStrictEqual(HK.frequentNames([r.rest, r.tossed]), []);
+  const one = HK.discardOne(r.tossed.done ? Object.assign({}, eggs, { quantity: 1 }) : eggs, 'x', at);
+  assert.deepStrictEqual([one.rest, one.tossed.id, one.tossed.done], [null, 'e', true]);
+});
+
+test('undoDiscardOne:加回數量;原本那筆不在了就讓丟掉的回到待處理;已改回的不動', () => {
+  const eggs = HK.makeItem({ name: '雞蛋', quantity: 3, expiry: '2026-12-10' }, '2026-12-01', 'e').item;
+  const r = HK.discardOne(eggs, 't');
+  const back = HK.undoDiscardOne(r.rest, r.tossed);
+  assert.deepStrictEqual([back.original.quantity, back.tossed], [3, null]);
+  for (const original of [undefined, Object.assign({}, r.rest, { done: true }), Object.assign({}, r.rest, { quantity: 99 })]) {
+    const u = HK.undoDiscardOne(original, r.tossed);
+    assert.deepStrictEqual([u.tossed.done, u.tossed.quantity, 'outcome' in u.tossed], [false, 1, false]);
+  }
+  assert.strictEqual(HK.undoDiscardOne(r.rest, undefined), null);
+  assert.strictEqual(HK.undoDiscardOne(r.rest, HK.reopenItem(r.tossed)), null);
+});

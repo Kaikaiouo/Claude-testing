@@ -527,7 +527,7 @@
     $('fName').value = item ? item.name : ''; $('fCat').value = item ? item.category : NEW_CAT; $('fQty').value = item ? item.quantity : 1;
     $('fLoc').value = item ? item.location : '冷藏'; $('fTemp').value = item ? (item.tempC === null ? '' : item.tempC) : 4;
     $('fPurchase').value = item ? item.purchase : today(); $('fMfg').value = item && item.mfg ? item.mfg : '';
-    $('fExpiry').value = item ? item.expiry : ''; $('fEst').checked = item ? item.estimated : false; $('fNotes').value = item ? item.notes : ''; $('fOpenDays').value = item && item.openDays ? item.openDays : '';
+    $('fExpiry').value = item ? item.expiry : ''; $('fEst').checked = item ? item.estimated : false; $('fNotes').value = item ? item.notes || '' : ''; $('fOpenDays').value = item && item.openDays ? item.openDays : '';
     if (pre) { $('fName').value = pre.name; $('fCat').value = pre.category; $('fQty').value = pre.quantity; $('fLoc').value = pre.location; $('fTemp').value = pre.tempC; $('fPurchase').value = pre.purchase; $('fExpiry').value = pre.expiry; $('fEst').checked = true; $('fOpenDays').value = pre.openDays || ''; }
     stopScan(); $('scanBox').hidden = !sampleFn || noPhotos; $('scanMsg').textContent = item ? EDIT_HINT : SCAN_HINT;
     $('outcomeRow').hidden = !(item && item.done); $('fOutcome').value = item && item.outcome === 'wasted' ? 'wasted' : 'used';
@@ -600,16 +600,31 @@
   }
   function syncDiscard() {
     const it = editing; $('discardRow').hidden = !it || it.done; if ($('discardRow').hidden) return;
-    $('fDiscard').textContent = it.quantity > 1 ? `壞了\uff0c全部丟掉\uff08${it.quantity} 個\uff09` : '壞了\uff0c丟掉';
+    const many = it.quantity > 1; $('fDiscardOne').hidden = !many;
+    $('fDiscard').textContent = many ? `全部丟掉\uff08${it.quantity} 個\uff09` : '壞了\uff0c丟掉';
   }
-  $('fDiscard').onclick = () => {
-    const it = applyForm(); if (!it) return; // 先存下表單裡改過的內容
+  // 只丟壞掉的那 1 個:其餘留在清單,丟掉的那個另記一筆浪費
+  $('fDiscardOne').onclick = () => {
+    const it = applyForm(); if (!it) return;
+    if (!(it.quantity > 1)) return discardAll(it); // 表單裡剛把數量改成 1
+    closeForm();
+    const r = HK.discardOne(it); replaceItem(it, r.rest); state.items.push(r.tossed); commit();
+    const what = HK.daysLeft(it.expiry, today()) < 0 ? '1 個記為過期才處理' : '丟掉 1 個';
+    snack(`「${it.name}」${what}\uff0c剩 ${it.quantity} 個`, '復原', () => {
+      const o = state.items.find(x => x.id === it.id), t = state.items.find(x => x.id === r.tossed.id), u = HK.undoDiscardOne(o, t); if (!u) return;
+      if (o && u.original) replaceItem(o, u.original);
+      if (u.tossed) replaceItem(t, u.tossed); else state.items = HK.removeItem(state.items, t.id);
+      commit();
+    });
+  };
+  $('fDiscard').onclick = () => { const it = applyForm(); if (it) discardAll(it); }; // 先存下表單裡改過的內容
+  function discardAll(it) {
     const key = `row:${it.id}:info`, idx = rowsOf($('list')).findIndex(li => byKey(key, li));
     closeForm();
     Object.assign(it, HK.discardItem(it)); commit(); offerRestock(it);
     // 這一列移到「已處理」了:面板關閉的焦點還原找不到它,改放到遞補的那一列
     if (idx >= 0) setTimeout(() => { if (focusLost() || !document.activeElement.getClientRects().length) refocusRow({ list: 'list', idx, key }); }, 0);
-  };
+  }
   // 快用完但還沒用完,或事後想補買:不必先按「用完」就能放進購物清單。只加入清單,不動表單內容
   function syncRestock() {
     $('restockRow').hidden = !editing; if (!editing) return;
