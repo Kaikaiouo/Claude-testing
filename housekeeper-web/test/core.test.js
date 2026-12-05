@@ -1815,3 +1815,36 @@ test('日期:月在前年在後、日月年看得出順序時才認', () => {
   const csv = HK.parseCSV('名稱,到期日\n藥膏,03/2028\n', T0);
   assert.equal(csv.items[0].expiry, '2028-03-31');
 });
+
+test('一次新增:品名和日期分兩行接得回來', () => {
+  const T0 = '2026-12-05', run = s => HK.parseBulk(s, T0);
+  const pick = s => { const r = run(s); return [r.items.map(i => [i.name, i.quantity, i.estimated ? '估' : i.expiry, i.mfg]), r.skipped.length]; };
+  assert.deepEqual(pick('鮮奶\n有效期限 12/20'), [[['鮮奶', 1, '2026-12-20', null]], 0]);
+  assert.deepEqual(pick('鮮奶 x2\n2026-12-20'), [[['鮮奶', 2, '2026-12-20', null]], 0]);
+  assert.deepEqual(pick('鮮奶\n有效期限：\n2026/12/20'), [[['鮮奶', 1, '2026-12-20', null]], 0]);
+  assert.deepEqual(pick('鮮奶\n製造日期 12/1\n12/20到期'), [[['鮮奶', 1, '2026-12-20', '2026-12-01']], 0]);
+  assert.deepEqual(pick('鮮奶 製造日期\n12/1'), [[['鮮奶', 1, '估', '2026-12-01']], 0]);
+  assert.deepEqual(pick('鮮奶 12/20\n製造日期\n2026.12.01'), [[['鮮奶', 1, '2026-12-20', '2026-12-01']], 0]);
+  assert.equal(run('吐司\n12/3 買的').items[0].purchase, '2026-12-03');
+});
+
+test('一次新增:分不清是誰的日期行不亂接', () => {
+  const T0 = '2026-12-05', run = s => HK.parseBulk(s, T0);
+  // 沒寫年份或已經過去的單獨日期(常是分段標題)、一行多樣、隔空行、上一行已有日期、開封日、沒有品名
+  for (const s of ['鮮奶\n12/20', '鮮奶\n2026/12/3', '鮮奶、雞蛋\n有效期限 12/20', '鮮奶\n\n有效期限 12/20', '鮮奶 12/10\n有效期限 12/20', '鮮奶\n開封日 12/1']) {
+    const r = run(s);
+    assert.equal(r.skipped.length, 1, s);
+    assert.ok(r.items.length >= 1 && r.items.every(i => i.expiry !== '2026-12-20' && !i.mfg), s);
+  }
+  assert.deepEqual([run('有效期限 2026/12/20').items.length, run('有效期限\n2026/12/20').items.length], [0, 0]);
+});
+
+test('多件拍照辨識帶製造日期', () => {
+  const T0 = '2026-12-05';
+  const list = HK.parseScanMulti([{ name: '鮮奶', quantity: 2, expiry: '2026-12-12', mfg: '2026-12-01' }, { name: '醬油', mfg: '2026-11-01' }, { name: '餅乾', mfg: '2027-01-01' }], T0);
+  const r = HK.parseBulk(HK.scanToBulkText(list), T0);
+  assert.deepEqual(r.items.map(i => [i.name, i.quantity, i.mfg]), [['鮮奶', 2, '2026-12-01'], ['醬油', 1, '2026-11-01'], ['餅乾', 1, null]]);
+  assert.equal(r.items[0].expiry, '2026-12-12');
+  assert.equal(r.skipped.length, 0);
+  assert.match(HK.scanMultiPrompt(T0), /"mfg"/);
+});

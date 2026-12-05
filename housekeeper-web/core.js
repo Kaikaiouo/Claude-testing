@@ -758,9 +758,9 @@
 
   // 多件商品一次辨識(購物照、冰箱照、收據):回傳陣列,轉成「一次新增多項」的文字行讓使用者確認
   function scanMultiPrompt(today, { receipt = false } = {}) {
-    const extra = receipt ? `\n這張是購物收據:只列需要管理保存期限的食品、藥品、日用品;略過價格、金額、折扣、稅額、塑膠袋、會員、贈品與非商品的行;把縮寫還原成常見品名(例如「無糖豆漿1L」→ 無糖豆漿);收據上沒有有效日期,expiry 一律填 null。` : '';
+    const extra = receipt ? `\n這張是購物收據:只列需要管理保存期限的食品、藥品、日用品;略過價格、金額、折扣、稅額、塑膠袋、會員、贈品與非商品的行;把縮寫還原成常見品名(例如「無糖豆漿1L」→ 無糖豆漿);收據上沒有有效日期,expiry 一律填 null,mfg 也填 null。` : '';
     return `你是家庭物品到期管理的助手。圖片裡有多件食品、藥品或日用品(可能是購物戰利品、冰箱內部或收據)。請列出看得出來的每一項,只回傳一個 JSON 陣列,不要其他文字,最多 15 項:
-[{"name": 品名(繁體中文,最多 20 字), "category": 從 ${CATEGORIES.join('、')} 擇一, "location": 建議存放位置,從 ${LOCATIONS.map(l => l.name).join('、')} 擇一, "expiry": 包裝上清楚可見的有效日期 YYYY-MM-DD,看不到就填 null, "quantity": 整數,預設 1}]
+[{"name": 品名(繁體中文,最多 20 字), "category": 從 ${CATEGORIES.join('、')} 擇一, "location": 建議存放位置,從 ${LOCATIONS.map(l => l.name).join('、')} 擇一, "expiry": 包裝上清楚可見的有效日期 YYYY-MM-DD,看不到就填 null, "mfg": 包裝上清楚可見的製造日期 YYYY-MM-DD,看不到就填 null, "quantity": 整數,預設 1}]
 今天是 ${today}。民國年請換算成西元;不要猜測日期;同樣的商品合併成一項並填數量。${extra}`;
   }
   function parseScanMulti(raw, today, history = []) {
@@ -777,7 +777,7 @@
     return hints;
   }
   function scanToBulkText(list) {
-    return (list || []).map(r => [r.name.replace(/[\n,，、;；]/g, ' ').trim(), r.quantity > 1 ? 'x' + r.quantity : '', r.readDate ? r.expiry : '', '@' + r.location].filter(Boolean).join(' ')).join('\n');
+    return (list || []).map(r => [r.name.replace(/[\n,，、;；]/g, ' ').trim(), r.quantity > 1 ? 'x' + r.quantity : '', r.mfg && r.mfg <= r.purchase ? '製造 ' + r.mfg : '', r.readDate ? r.expiry : '', '@' + r.location].filter(Boolean).join(' ')).join('\n');
   }
 
   // 編輯既有物品時拍照:只更新包裝上讀得到的日期;名稱、數量、位置等照舊,估算值不蓋掉原本的到期日。
@@ -1239,6 +1239,39 @@
     return { date: null, line };
   }
 
+  // 品名和日期分兩行(照著包裝打、從別處貼上):「鮮奶↵有效期限 12/20」「製造日期↵2026.12.01」接回同一行。
+  // 沒有任何標籤的日期行,要寫了年份而且還沒過才接(「12/3」單獨一行常是分段用的日期標題)
+  const LONE_DATE = `(?:${ANY_DATE}|20\\d{2}[-/.年]\\d{1,2}月?(?![\\d/.-]))`;
+  const MFG_WORD = '製造日期|製造日|生產日期|出廠日期|製造|mfg\\.?|mfd\\.?';
+  const BUY_WORD = '購買日期|購買日|購入日期|購入日|購買|購入';
+  const BARE_DATE = new RegExp(`^${LONE_DATE}\\s*(?:前|止|到期|過期)?$`, 'i');
+  // 行尾是標籤、日期在下一行:長的標籤可以接在品名後面,「製造」「購買」這類短詞要自己一行
+  const LABEL_END = new RegExp(`(?:(?:^|.)(?:${DATE_LABEL}|製造日期|製造日|生產日期|出廠日期|購買日期|購買日|購入日期|購入日)|^(?:製造|mfg\\.?|mfd\\.?|購買|購入))\\s*[:\\uff1a]?$`, 'i');
+  const DATE_LINE = new RegExp(`^[(\\uff08【]?\\s*(?:(${MFG_WORD})|(${BUY_WORD})|(${DATE_LABEL}))?\\s*[:\\uff1a]?\\s*(${LONE_DATE})\\s*(製造|購買|購入|買的|買|前|止|到期|過期)?\\s*[)\\uff09】]?$`, 'i');
+  function joinDateLines(lines, today) {
+    const paired = [];
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim(), next = (lines[i + 1] || '').trim();
+      if (LABEL_END.test(line) && BARE_DATE.test(next)) { paired.push(`${line} ${next}`); i++; } else paired.push(line);
+    }
+    const out = [];
+    for (const line of paired) {
+      const m = DATE_LINE.exec(line), prev = out[out.length - 1];
+      // 上一行要是單一品項:空行、另一個日期行、一行多樣(不知道是誰的日期)都不接
+      if (m && prev && !DATE_LINE.test(prev) && !LABEL_END.test(prev) && !/[,\uff0c\u3001;\uff1b]/.test(prev) && fitsItem(prev, line, m, today)) out[out.length - 1] = `${prev} ${line}`;
+      else out.push(line);
+    }
+    return out;
+  }
+  function fitsItem(prev, line, m, today) {
+    const after = m[5] || '';
+    if (m[1] || after === '製造') return !MFG_DATE.some(re => re.test(prev)) && !!takePast(line, MFG_DATE, today).date;
+    if (m[2] || /^(?:購|買)/.test(after)) return !BUY_DATE.some(re => re.test(prev)) && !!takePast(line, BUY_DATE, today).date;
+    if (!m[3] && !after && !(/20\d{2}/.test(m[4]) && (splitDate(`x ${m[4]}`, today) || {}).date >= today)) return false;
+    const rest = takePast(takePast(prev, MFG_DATE, today).line, BUY_DATE, today).line;
+    return !new RegExp(LONE_DATE).test(rest) && !splitDate(rest, today);
+  }
+
   // 中文數量與寫在前面的數量:「鮮奶兩瓶」→「鮮奶 2瓶」、「兩瓶鮮奶」「2盒雞蛋」→「鮮奶 x2」。
   // 一定要接量詞才算(三明治、五花肉、九層塔是品名);「一條根」「四個月…」「五片裝…」也不是數量
   const MEASURE = '(?:個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根)';
@@ -1294,7 +1327,7 @@
     const unknown = new Set();
     // 分享來的清單裡原本標「估算」的日期,貼回後仍標估算
     const guessedDates = new Set(String(text || '').split(/[\r\n]+/).map(l => SHARED_ROW.exec(halfWidth(l))).filter(m => m && m[5]).map(m => `${m[1].trim()}|${m[4]}`));
-    const parts = listLines(halfWidth(text), true).join('\n').replace(/^[ \t]*\d{1,2}[、）．](?!\d)/gm, '').split(/[\n\r,，、;；]+/), map = new Map(), skipped = [];
+    const parts = joinDateLines(listLines(halfWidth(text), true), today).join('\n').replace(/^[ \t]*\d{1,2}[、）．](?!\d)/gm, '').split(/[\n\r,，、;；]+/), map = new Map(), skipped = [];
     for (let raw of parts) {
       raw = raw.replace(/^[\s\-•*·●]*\d+[.)](?!\d)\s*/, '').replace(/^[\s\-•*·●]+/, '').trim(); if (!raw) continue;
       let qty = 1, name = raw, m, given = null, forceLoc = null;
