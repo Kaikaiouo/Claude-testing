@@ -1848,3 +1848,28 @@ test('多件拍照辨識帶製造日期', () => {
   assert.equal(r.skipped.length, 0);
   assert.match(HK.scanMultiPrompt(T0), /"mfg"/);
 });
+
+test('批次輸入:日期後面附的星期不黏在品名裡', () => {
+  const one = l => { const r = HK.parseBulk(l, '2026-12-05'); assert.equal(r.items.length, 1, l); return [r.items[0].name, r.items[0].expiry, r.items[0].estimated]; };
+  for (const l of ['鮮奶 12/20(日)', '鮮奶 12/20 (週日)', '鮮奶 12/20（日）', '鮮奶 12/20 週日', '鮮奶 12月20日(日)', '鮮奶 12/20(日)到期', '鮮奶\n有效期限 12/20(日)', '鮮奶 2026/12/20 星期日'])
+    assert.deepEqual(one(l), ['鮮奶', '2026-12-20', false], l);
+  // 括號寫法即使星期打錯,仍以日期為準
+  assert.deepEqual(one('鮮奶 12/20(五)'), ['鮮奶', '2026-12-20', false]);
+  // 沒括號、星期和日期對不上(1/2 可能是半顆):不當成 1/2 到期,照舊列在略過
+  assert.deepEqual(HK.parseBulk('高麗菜 1/2 週五', '2026-12-05').skipped, ['高麗菜 1/2 週五']);
+  // CSV 的日期欄同樣認得
+  assert.equal(HK.parseCSV('名稱,到期日\n鮮奶,2026/12/20(日)', '2026-12-05').items[0].expiry, '2026-12-20');
+});
+
+test('括號裡的數量與串、束、塊', () => {
+  const bulk = l => { const i = HK.parseBulk(l, '2026-12-05').items[0]; return [i.name, i.quantity]; };
+  assert.deepEqual(bulk('鮮奶(2瓶)'), ['鮮奶', 2]);
+  assert.deepEqual(bulk('豆腐（兩盒） 12/20'), ['豆腐', 2]);
+  assert.deepEqual(bulk('香蕉兩串'), ['香蕉', 2]);
+  assert.deepEqual(HK.parseShopInput('香蕉一串、豆腐 2塊、鮮奶(2瓶)').map(x => [x.name, x.quantity]), [['香蕉', 1], ['豆腐', 2], ['鮮奶', 2]]);
+  // 包裝規格與以數字開頭的品名不誤切
+  assert.deepEqual(bulk('魚油(90顆)'), ['魚油(90顆)', 1]);
+  assert.deepEqual(bulk('衛生紙(6入)'), ['衛生紙(6入)', 1]);
+  assert.deepEqual(bulk('一串心'), ['一串心', 1]);
+  assert.deepEqual(bulk('三杯雞'), ['三杯雞', 1]);
+});

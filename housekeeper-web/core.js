@@ -467,7 +467,7 @@
       raw = raw.trim(); if (!raw) continue;
       const line = normalizeCount(halfWidth(raw).trim());
       const m = /^(.*?)\s*[x×*X]\s*(\d{1,4})\s*[^\s\d]{0,2}$/.exec(line)
-        || /^(.*?\D)\s*(?<!\d)(\d{1,2})\s*(?:個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根)$/.exec(line)
+        || /^(.*?\D)\s*(?<!\d)(\d{1,2})\s*(?:個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根|串|束|塊)$/.exec(line)
         || /^(.*?[^\sA-Za-z\d\-.\/])\s+(\d{1,2})$/.exec(line);
       const name = m ? m[1].trim() : '', qty = m ? +m[2] : 0;
       out.push(name && qty >= 1 && qty <= 99 && !/[\/.\-:]$/.test(name) ? { name, quantity: qty } : { name: raw, quantity: 1 });
@@ -590,7 +590,7 @@
   // 試算表存檔常把日期改成 2026/12/1;也接受民國年(115/12/1)。認不得的原樣回傳,交給後續驗證擋下
   // 另外認全形數字、「2026年12月1日」、「20261201」、帶時間的儲存格;只有年月算到月底(與批次輸入一致)
   function looseDate(s) {
-    const t = halfWidth(s).trim().replace(/\s+(?:[上下]午\s*)?\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?$/i, '');
+    const t = dropWeekday(halfWidth(s).trim(), '').replace(/\s+(?:[上下]午\s*)?\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?$/i, '');
     const year = y => (y.length === 3 ? +y + 1911 : +y);
     let m = /^(?:民國)?(\d{3,4})([-/.])(\d{1,2})\2(\d{1,2})$/.exec(t) || /^(?:民國)?(\d{3,4})(年)(\d{1,2})月(\d{1,2})[日號]$/.exec(t) || /^(20\d{2})()(\d{2})(\d{2})$/.exec(t);
     if (m) return `${year(m[1])}-${pad(+m[3])}-${pad(+m[4])}`;
@@ -604,7 +604,7 @@
   function csvQuantity(cell) {
     const t = halfWidth(cell).trim();
     if (!t) return { value: 1, adjusted: false };
-    const m = /^(\d+|[一兩二三四五六七八九十]{1,3})\s*(?:個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根)?$/.exec(t);
+    const m = /^(\d+|[一兩二三四五六七八九十]{1,3})\s*(?:個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根|串|束|塊)?$/.exec(t);
     const n = m ? cnNumber(m[1]) : Math.round(Number(t));
     if (n === 0) return { value: 0, adjusted: false };
     if (n >= 1) return { value: Math.min(99, n), adjusted: n > 99 };
@@ -1167,6 +1167,19 @@
     return String(text || '').replace(/[\uFF10-\uFF19\uFF0F\uFF58\uFF38\uFF0A]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
       .replace(/\u3000/g, ' ').replace(/(\d)([\uFF0E\uFF0D])(?=\d)/g, (_, d, p) => d + (p === '\uFF0E' ? '.' : '-'));
   }
+  // 日期後面常附星期(「12/20(日)」「12/20 週日」),不拿掉會整串黏在品名裡。
+  // 括號寫法一律拿掉;沒括號的要和那個日期的星期相符才拿掉(「高麗菜 1/2 週五」的 1/2 是半顆)
+  const DAY_NOTE = /((?:(20\d{2}|1\d{2})[-/.年])?(?<!\d)(\d{1,2})[-/.月](\d{1,2})[日號]?|(?<!\d)(20\d{2})(\d{2})(\d{2}))(?:\s*[(（]\s*(?:週|周|星期|禮拜)?[一二三四五六日天]\s*[)）]|\s*(?:週|周|星期|禮拜)([一二三四五六日天])(?=$|[\s,，、;；)）]|到期|過期|前|止))/gm;
+  function dropWeekday(text, today) {
+    return String(text || '').replace(DAY_NOTE, (all, date, y, mo, d, y8, mo8, d8, bare) => {
+      if (!bare) return date;
+      const year = y8 || (y && (y.length === 3 ? +y + 1911 : y)), month = +(mo8 || mo), day = +(d8 || d);
+      // 沒寫年份時,用和讀到期日一樣的方式推年份
+      const full = year ? `${year}-${pad(month)}-${pad(day)}` : (splitDate(`x ${month}/${day}`, today) || {}).date;
+      const want = bare === '天' ? '日' : bare;
+      return weekdayName(full) === want ? date : all;
+    });
+  }
   function splitDate(text, today) {
     const rel = DATE_REL.exec(text);
     if (rel) {
@@ -1275,9 +1288,11 @@
   // 中文數量與寫在前面的數量:「鮮奶兩瓶」→「鮮奶 2瓶」、「兩瓶鮮奶」「2盒雞蛋」→「鮮奶 x2」。
   // 一定要接量詞才算(三明治、五花肉、九層塔是品名);「一條根」「四個月…」「五片裝…」也不是數量
   const MEASURE = '(?:個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根)';
+  // 只在行尾認的量詞:放行首會誤切品名(「一串心」)
+  const END_MEASURE = '(?:個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根|串|束|塊)';
   const CN_NUM = '(?:[二兩三四五六七八九]?十[一二三四五六七八九]?|[一二兩三四五六七八九])';
   // 行尾只換中文數字(阿拉伯數字原本的規則就認得);行首兩種都換,但「入」多半是包裝規格(3入組衛生紙)
-  const NUM_SUFFIX = new RegExp(`(?<![一二兩三四五六七八九十第])\\s*(${CN_NUM})(${MEASURE})(?=\\s|$)`);
+  const NUM_SUFFIX = new RegExp(`(?<![一二兩三四五六七八九十第])\\s*(${CN_NUM})(${END_MEASURE})(?=\\s|$)`);
   const NUM_PREFIX = new RegExp(`^(${CN_NUM}|\\d{1,2})(?!入)(${MEASURE})(?![月裝入])\\s*(\\D.*)$`);
   const NOT_COUNT = /^(?:[一二兩三\d]條根|三支雨傘)/; // 以數字開頭的商品名
   function cnNumber(s) {
@@ -1291,7 +1306,10 @@
   const DOZEN_SUFFIX = new RegExp(`(?<![十第])\\s*${DOZEN}(?=\\s|$)`);
   const DOZEN_PREFIX = new RegExp(`^${DOZEN}(?![火拋包蠟掃字印氣])\\s*(\\D.*)$`);
   const dozens = n => (n === '半' ? 6 : cnNumber(n) * 12);
-  function normalizeCount(line) {
+  // 「鮮奶(2瓶)」「豆腐(兩盒)」:括號裡的少量數字是買了幾個;「魚油(90顆)」「衛生紙(6入)」是包裝規格,不動
+  const PAREN_COUNT = new RegExp(`\\s*[(\\uff08]\\s*(${CN_NUM}|\\d{1,2})\\s*(瓶|包|盒|顆|條|袋|罐|組|個|支|根|把|串|束|塊)\\s*[)\\uff09](?=\\s|$)`);
+  function normalizeCount(text) {
+    const line = text.replace(PAREN_COUNT, (all, n, unit, at) => (at > 0 && cnNumber(n) >= 1 && cnNumber(n) <= 12 ? ` ${n}${unit}` : all));
     const ds = DOZEN_SUFFIX.exec(line);
     if (ds && ds.index > 0) return `${line.slice(0, ds.index)} x${dozens(ds[1])}${line.slice(ds.index + ds[0].length)}`;
     const dp = DOZEN_PREFIX.exec(line);
@@ -1327,7 +1345,7 @@
     const unknown = new Set();
     // 分享來的清單裡原本標「估算」的日期,貼回後仍標估算
     const guessedDates = new Set(String(text || '').split(/[\r\n]+/).map(l => SHARED_ROW.exec(halfWidth(l))).filter(m => m && m[5]).map(m => `${m[1].trim()}|${m[4]}`));
-    const parts = joinDateLines(listLines(halfWidth(text), true), today).join('\n').replace(/^[ \t]*\d{1,2}[、）．](?!\d)/gm, '').split(/[\n\r,，、;；]+/), map = new Map(), skipped = [];
+    const parts = joinDateLines(listLines(dropWeekday(halfWidth(text), today), true), today).join('\n').replace(/^[ \t]*\d{1,2}[、）．](?!\d)/gm, '').split(/[\n\r,，、;；]+/), map = new Map(), skipped = [];
     for (let raw of parts) {
       raw = raw.replace(/^[\s\-•*·●]*\d+[.)](?!\d)\s*/, '').replace(/^[\s\-•*·●]+/, '').trim(); if (!raw) continue;
       let qty = 1, name = raw, m, given = null, forceLoc = null;
@@ -1342,12 +1360,12 @@
       // 日期後面又寫數量(「鮮奶 12/3 x2」「鮮奶 12/3 2瓶」):先把數量拿掉,日期才在結尾
       name = dateLast(normalizeCount(name));
       let counted = false;
-      if ((m = name.match(/^(.*?)\s*[x×*X]\s*(\d{1,4})\s*[^\s\d]{0,2}$/)) || (m = name.match(/^(.*?)\s+(\d{1,2})\s*(?:個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根)$/))) { name = m[1]; qty = +m[2]; counted = true; }
+      if ((m = name.match(/^(.*?)\s*[x×*X]\s*(\d{1,4})\s*[^\s\d]{0,2}$/)) || (m = name.match(/^(.*?)\s+(\d{1,2})\s*(?:個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根|串|束|塊)$/))) { name = m[1]; qty = +m[2]; counted = true; }
       let dated = splitDate(name, today);
       if (dated) { name = dated.name; given = dated.date; }
       if (!counted && (m = name.match(/^(.*?)\s*[x×*X]\s*(\d{1,4})\s*[^\s\d]{0,2}$/))) { name = m[1]; qty = +m[2]; counted = true; }
       // 緊接在英文字母後、又沒有單位的數字是品名的一部分(維他命B12、輔酵素Q10),不是數量
-      if (!counted && (m = name.match(/^(.*?\D)\s*(\d{1,2})\s*(個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根)?$/)) && (m[3] || !/[A-Za-z]\d+$/.test(name))) {
+      if (!counted && (m = name.match(/^(.*?\D)\s*(\d{1,2})\s*(個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根|串|束|塊)?$/)) && (m[3] || !/[A-Za-z]\d+$/.test(name))) {
         name = m[1].trim(); qty = +m[2];
         // 「鮮奶 12/5 2」(試算表貼上常見):拿掉數量後日期才在結尾
         if (!dated && (dated = splitDate(name, today))) { name = dated.name; given = dated.date; }
