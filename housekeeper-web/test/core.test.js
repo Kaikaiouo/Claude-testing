@@ -1873,3 +1873,16 @@ test('括號裡的數量與串、束、塊', () => {
   assert.deepEqual(bulk('一串心'), ['一串心', 1]);
   assert.deepEqual(bulk('三杯雞'), ['三杯雞', 1]);
 });
+
+test('discardItem:還沒過期就丟掉算浪費,文字寫「丟掉」;過期的仍寫「過期才處理」', () => {
+  const at = d => new Date(d + 'T12:00:00').getTime();
+  const base = { id: 'a', name: '青江菜', category: '蔬菜', expiry: '2026-12-05', quantity: 2, done: false };
+  const early = HK.discardItem(base, at('2026-12-03'));
+  assert.deepStrictEqual([early.done, early.outcome, early.quantity, base.done], [true, 'wasted', 2, false]);
+  assert.strictEqual(HK.finishedText(early), '「青江菜」記為丟掉');
+  assert.strictEqual(HK.doneNote(early, '2026-12-05'), '12/3 丟掉');
+  assert.strictEqual(HK.doneNote(HK.discardItem(base, at('2026-12-05')), '2026-12-05'), '12/5 丟掉');
+  assert.strictEqual(HK.doneNote(HK.discardItem(base, at('2026-12-06')), '2026-12-06'), '12/6 過期才處理');
+  assert.strictEqual(HK.stats([early], '2026-12-03').wasted, 1);
+  assert.strictEqual(HK.reopenItem(early).outcome, undefined);
+});

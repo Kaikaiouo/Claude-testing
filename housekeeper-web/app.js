@@ -152,7 +152,7 @@
     return b;
   }
 
-  // 「已處理」按還原:原本的處理日與用完/過期才處理會被清掉,按錯了要退得回來(再按用完會記成今天)
+  // 「已處理」按還原:原本的處理日與用完/浪費紀錄會被清掉,按錯了要退得回來(再按用完會記成今天)
   function reopen(item) {
     const before = HK.doneMark(item);
     replaceItem(item, HK.reopenItem(item)); commit();
@@ -534,7 +534,7 @@
     $('recallMsg').hidden = !(pre && pre.rough); $('recallMsg').textContent = pre && pre.rough ? `認不出「${pre.name}」的類別，到期日是暫估 ${HK.daysLeft(pre.expiry, today())} 天，請對照包裝修改` : ''; const dl = $('nameList'); dl.textContent = ''; for (const n of HK.knownNames(state.items, 50, state.shopping)) dl.append(new Option(n, n));
     const fq = $('freqNames'); fq.textContent = ''; const fn = item ? [] : HK.frequentNames(state.items);
     for (const n of fn) { const b = el('button', '', n); b.type = 'button'; b.onclick = () => { $('fName').value = n; $('fName').dispatchEvent(new Event('change')); }; fq.append(b); } fq.hidden = !fn.length;
-    $('fCat').onchange(); syncOpened(); syncFreeze(); syncRestock();
+    $('fCat').onchange(); syncOpened(); syncFreeze(); syncRestock(); syncDiscard();
     $('fDelete').hidden = !item; $('fDelete').textContent = '刪除'; $('fDelete').dataset.arm = '';
     $('bulkFromForm').hidden = !!item || !!pre; $('formWrap').hidden = false; opened = formValues(); openedItem = item ? readForm().item : null; openedOutcome = $('fOutcome').value; if (!item) setTimeout(() => $('fName').focus(), 50);
   }
@@ -598,6 +598,18 @@
     if (it.openedAt) { b.textContent = '復原開封'; m.textContent = `${HK.shortDay(it.openedAt, today())} 開封`; }
     else { b.textContent = many ? '開封 1 個' : '已開封：縮短到期日'; m.textContent = `開封後約 ${n} 天內吃完${od ? '（你設定的天數）' : '（保守估計，以包裝為準）'}${many ? '，其餘的到期日不變' : ''}`; }
   }
+  function syncDiscard() {
+    const it = editing; $('discardRow').hidden = !it || it.done; if ($('discardRow').hidden) return;
+    $('fDiscard').textContent = it.quantity > 1 ? `壞了\uff0c全部丟掉\uff08${it.quantity} 個\uff09` : '壞了\uff0c丟掉';
+  }
+  $('fDiscard').onclick = () => {
+    const it = applyForm(); if (!it) return; // 先存下表單裡改過的內容
+    const key = `row:${it.id}:info`, idx = rowsOf($('list')).findIndex(li => byKey(key, li));
+    closeForm();
+    Object.assign(it, HK.discardItem(it)); commit(); offerRestock(it);
+    // 這一列移到「已處理」了:面板關閉的焦點還原找不到它,改放到遞補的那一列
+    if (idx >= 0) setTimeout(() => { if (focusLost() || !document.activeElement.getClientRects().length) refocusRow({ list: 'list', idx, key }); }, 0);
+  };
   // 快用完但還沒用完,或事後想補買:不必先按「用完」就能放進購物清單。只加入清單,不動表單內容
   function syncRestock() {
     $('restockRow').hidden = !editing; if (!editing) return;
@@ -967,10 +979,10 @@
       const big = el('div', 'big');
       for (const [v, l] of [[String(s.activeCount), '待處理'], [String(s.doneCount), '已處理'], [s.wasteRate === null ? '—' : Math.round(s.wasteRate * 100) + '%', '浪費率']]) { const d = el('div'); d.append(el('b', '', v), el('span', '', l)); big.append(d); }
       body.append(big);
-      body.append(el('p', 'note', s.doneCount ? `已處理的 ${s.doneCount} 項中，${s.used} 項在到期前處理、${s.wasted} 項是過期後才處理。` : '浪費率 = 過期後才處理的比例，處理過物品後才會出現。'));
+      body.append(el('p', 'note', s.doneCount ? `已處理的 ${s.doneCount} 項中，${s.used} 項是用完、${s.wasted} 項是浪費（過期才處理或壞掉丟掉）。` : '浪費率 = 過期才處理或壞掉丟掉的比例，處理過物品後才會出現。'));
       const est = state.items.filter(i => !i.done && i.estimated).length;
       if (est) { const b = el('button', 'estgo', `核對估算的到期日（${est} 項）`); b.type = 'button'; b.onclick = () => { lastFocus.delete($('statWrap')); $('statWrap').hidden = true; showEstimated(); const x = byKey('bn:estx'); if (x) x.focus(); }; body.append(b); }
-      if (s.cleanDays !== null) body.append(el('p', 'note', s.cleanDays === 0 ? (s.lastWasted ? '今天有東西過期才處理，明天重新累積無浪費的天數。' : '今天開始累積無浪費的天數。') : `已連續 ${s.cleanDays} 天沒有浪費${s.lastWasted ? '（自上次過期才處理起算）' : ''}，繼續保持！`));
+      if (s.cleanDays !== null) body.append(el('p', 'note', s.cleanDays === 0 ? (s.lastWasted ? '今天有東西浪費掉了，明天重新累積無浪費的天數。' : '今天開始累積無浪費的天數。') : `已連續 ${s.cleanDays} 天沒有浪費${s.lastWasted ? '（自上次浪費起算）' : ''}，繼續保持！`));
       if (s.doneCount) {
         body.append(el('h2', '', '最近 4 週處理'));
         const wk = el('div', 'bars'), wmax = Math.max(1, ...s.weeks.map(w => w.used + w.wasted));
@@ -981,14 +993,14 @@
           if (w.wasted) { const x = el('i', 'w'); x.style.flex = String(w.wasted); st.append(x); }
           const sw = el('div', 'stackwrap'); sw.append(st);
           r.append(el('span', '', w.weeksAgo ? w.weeksAgo + ' 週前' : '本週'), sw, el('em', '', String(n)));
-          r.title = `吃完/用完 ${w.used} 項、過期才處理 ${w.wasted} 項`; wk.append(r);
+          r.title = `吃完/用完 ${w.used} 項、浪費 ${w.wasted} 項`; wk.append(r);
         }
-        wk.setAttribute('role', 'img'); wk.setAttribute('aria-label', '最近 4 週處理數量：' + s.weeks.map(w => (w.weeksAgo ? w.weeksAgo + ' 週前' : '本週') + ' ' + (w.used + w.wasted) + ' 項（過期 ' + w.wasted + '\uff09').join('、'));
+        wk.setAttribute('role', 'img'); wk.setAttribute('aria-label', '最近 4 週處理數量：' + s.weeks.map(w => (w.weeksAgo ? w.weeksAgo + ' 週前' : '本週') + ' ' + (w.used + w.wasted) + ' 項（浪費 ' + w.wasted + '\uff09').join('、'));
         body.append(wk);
-        const lg = el('p', 'note legend'); lg.innerHTML = '<span class="dot"></span>到期前處理 <span class="dot w"></span>過期才處理'; body.append(lg);
+        const lg = el('p', 'note legend'); lg.innerHTML = '<span class="dot"></span>用完 <span class="dot w"></span>浪費'; body.append(lg);
       }
       if (s.topWasted.length) {
-        body.append(el('h2', '', '最常過期才處理'));
+        body.append(el('h2', '', '最常浪費'));
         const tw = el('div', 'bars names'), tmax = s.topWasted[0].count;
         for (const c of s.topWasted) { const r = el('div', 'bar'), i = el('i'); i.style.width = Math.max(4, c.count / tmax * 100) + '%'; i.style.background = 'var(--expired)'; r.append(el('span', '', c.name), i, el('em', '', String(c.count))); tw.append(r); }
         body.append(tw);
