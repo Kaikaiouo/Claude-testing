@@ -445,6 +445,24 @@
   const LIST_TITLE = /^\s*【[^】]*清單】\s*$/;
   // 分享出去的「快到期清單」每一列(expiringText 的格式):品名、數量、位置、到期日、是否估算
   const SHARED_ROW = /^\s*・\s*(.+?)(?:\s*[\u00d7x](\d{1,2}))?\s*[(\uff08](冷藏|冷凍|常溫|櫃子|藥箱)[,\uff0c]\s*(\d{4}-\d{2}-\d{2})(\s*估算)?[,\uff0c]\s*(?:過期 ?\d+ ?天|今天到期|\d+ ?天後到期)[)\uff09]\s*$/;
+  // 照存放位置分段寫的清單:單獨一行「冷凍」「【冷藏】」或行首「冰箱:」是位置,不是品名。
+  // 記成 \u0001位置\u0001 的記號(位置空白=段落結束);單獨一行的位置詞,後面沒有東西就仍當品名(可能是要買冰箱)
+  const PLACE = '(冷藏室|冷凍庫|冷凍室|冷藏|冷凍|冰箱|常溫|櫥櫃|櫃子|藥櫃|藥箱)\u5340?';
+  const PLACE_HEAD = new RegExp(`^\\s*(?:[\\u3010\\[(\\uff08]\\s*${PLACE}\\s*[\\u3011\\])\\uff09]\\s*[:\\uff1a]?|${PLACE}\\s*([:\\uff1a])?)\\s*$`);
+  const PLACE_LEAD = new RegExp(`^\\s*(?:\\u3010\\s*${PLACE}\\s*\\u3011\\s*[:\\uff1a]?|${PLACE}\\s*[:\\uff1a])\\s*(?=\\S)`);
+  const PLACE_MARK = /^\u0001([^\u0001]*)\u0001(.*)$/;
+  function markPlaces(lines) {
+    let open = false, used = false;
+    return lines.map((line, i) => {
+      const head = PLACE_HEAD.exec(line);
+      if (head && (!/^\s*[^:\uff1a\u3010\[(\uff08]+$/.test(line) || (lines[i + 1] || '').trim())) { open = true; used = false; return `\u0001${head[1] || head[2]}\u0001`; }
+      const lead = PLACE_LEAD.exec(line);
+      if (lead) { used = true; return `\u0001${lead[1] || lead[2]}\u0001${line.slice(lead[0].length)}`; }
+      if (line.trim()) { used = true; return line; }
+      if (open && used) { open = false; return '\u0001\u0001'; }
+      return line;
+    });
+  }
   // full:保留到期日與位置(一次新增用);否則只留品名與數量(購物清單用)
   const sharedRow = (line, full) => line.replace(SHARED_ROW, (_, name, qty, loc, date) => `${name}${qty ? ' x' + qty : ''}${full ? ` ${date} @${loc}` : ''}`);
   function listLines(text, full = false) {
@@ -456,7 +474,7 @@
   }
   // 單行輸入框貼多行文字時瀏覽器會把換行吃掉、黏成一串:先整理成用頓號分隔的一行
   function pasteToLine(text) {
-    return listLines(text).map(l => l.replace(/^\s*(?:\d{1,2}[、．）]|\d{1,2}[.)](?=\s))(?!\d)/, '').trim()).filter(Boolean).join('、');
+    return markPlaces(listLines(text)).map(l => l.replace(PLACE_MARK, '$2').replace(/^\s*(?:\d{1,2}[、．）]|\d{1,2}[.)](?=\s))(?!\d)/, '').trim()).filter(Boolean).join('、');
   }
 
   // 購物清單輸入框:一次可打多樣(頓號、逗號分隔),數量寫法與批次輸入相同。
@@ -1197,6 +1215,16 @@
       return weekdayName(full) === want ? date : all;
     });
   }
+  // 只寫幾號:要有「到期/期限/到」這類字才認(「5號電池」是尺寸),也要和品名隔開
+  const DATE_DAY = new RegExp(`^(.*?)(?:(?:\\s+(?:\u5230|\u81f3)\\s*|${DATE_LABEL}\\s*[:\\uff1a]?\\s*)(\\d{1,2})[\u865f\u65e5]\\s*(?:\u524d|\u6b62|\u5230\u671f|\u904e\u671f)?|\\s+(\\d{1,2})[\u865f\u65e5]\\s*(?:\u6b62|\u5230\u671f|\u904e\u671f))$`, 'i');
+  // 本月的那一天;已經過了超過 3 天才算下個月(剛過的寧可顯示過期,不要晚估一個月)
+  function dayOnly(d, today) {
+    if (parseDay(today) === null) return null;
+    const y = +today.slice(0, 4), m = +today.slice(5, 7);
+    const next = +today.slice(8, 10) - d > 3;
+    const s = `${y + (next && m === 12 ? 1 : 0)}-${pad(next ? m % 12 + 1 : m)}-${pad(d)}`;
+    return parseDay(s) !== null ? s : null;
+  }
   function splitDate(text, today) {
     const rel = DATE_REL.exec(text);
     if (rel) {
@@ -1232,7 +1260,12 @@
       const name = stripLabel(yl[1]), date = yearLast(+yl[2], +yl[4], yl[5]);
       return name && date ? { name, date } : null;
     }
-    const m = DATE_SOLID.exec(text) || DATE_TAIL.exec(text); if (!m) return null;
+    const m = DATE_SOLID.exec(text) || DATE_TAIL.exec(text);
+    if (!m) {
+      const dd = DATE_DAY.exec(text); if (!dd) return null;
+      const name = stripLabel(dd[1]), date = dayOnly(+(dd[2] || dd[3]), today);
+      return name && date && !/\u6708$/.test(name) ? { name, date } : null; // 「下個月 5號」指哪天不在這裡猜
+    }
     const name = stripLabel(m[1]); if (!name) return null;
     const year = m[2] && m[2].length === 3 ? +m[2] + 1911 : m[2];
     const date = bulkDate(year, m[3], m[4], today);
@@ -1269,6 +1302,14 @@
     return { date: null, line };
   }
 
+  // 「鮮奶 昨天買」「昨天買的鮮奶」:購買日往前推
+  const BUY_AGO = new RegExp(`(?<![^\\s(\\uff08])(\u4eca\u5929|\u6628\u5929|\u524d\u5929)(?:\u525b)?(?:\u8cb7\u7684|\u8cb7|\u8cfc\u5165)(?![^\\s)\\uff09])|^(\u4eca\u5929|\u6628\u5929|\u524d\u5929)(?:\u525b)?\u8cb7\u7684\\s*(?=\\S)`);
+  function takeAgo(line, today) {
+    const m = BUY_AGO.exec(line); if (!m || parseDay(today) === null) return { date: null, line };
+    const date = addDays(today, -{ '\u4eca\u5929': 0, '\u6628\u5929': 1, '\u524d\u5929': 2 }[m[1] || m[2]]);
+    return { date, line: `${line.slice(0, m.index)} ${line.slice(m.index + m[0].length)}`.replace(/[(\uff08]\s*[)\uff09]/g, ' ').replace(/\s+/g, ' ').trim() };
+  }
+
   // 品名和日期分兩行(照著包裝打、從別處貼上):「鮮奶↵有效期限 12/20」「製造日期↵2026.12.01」接回同一行。
   // 沒有任何標籤的日期行,要寫了年份而且還沒過才接(「12/3」單獨一行常是分段用的日期標題)
   const LONE_DATE = `(?:${ANY_DATE}|20\\d{2}[-/.年]\\d{1,2}月?(?![\\d/.-]))`;
@@ -1288,7 +1329,7 @@
     for (const line of paired) {
       const m = DATE_LINE.exec(line), prev = out[out.length - 1];
       // 上一行要是單一品項:空行、另一個日期行、一行多樣(不知道是誰的日期)都不接
-      if (m && prev && !DATE_LINE.test(prev) && !LABEL_END.test(prev) && !/[,\uff0c\u3001;\uff1b]/.test(prev) && fitsItem(prev, line, m, today)) out[out.length - 1] = `${prev} ${line}`;
+      if (m && prev && !/\u0001$/.test(prev) && !DATE_LINE.test(prev) && !LABEL_END.test(prev) && !/[,\uff0c\u3001;\uff1b]/.test(prev) && fitsItem(prev, line, m, today)) out[out.length - 1] = `${prev} ${line}`;
       else out.push(line);
     }
     return out;
@@ -1362,8 +1403,15 @@
     const unknown = new Set();
     // 分享來的清單裡原本標「估算」的日期,貼回後仍標估算
     const guessedDates = new Set(String(text || '').split(/[\r\n]+/).map(l => SHARED_ROW.exec(halfWidth(l))).filter(m => m && m[5]).map(m => `${m[1].trim()}|${m[4]}`));
-    const parts = joinDateLines(listLines(dropWeekday(halfWidth(text), today), true), today).join('\n').replace(/^[ \t]*\d{1,2}[、）．](?!\d)/gm, '').split(/[\n\r,，、;；]+/), map = new Map(), skipped = [];
-    for (let raw of parts) {
+    const map = new Map(), skipped = [], parts = [];
+    let section = '';
+    for (const line of joinDateLines(markPlaces(listLines(dropWeekday(halfWidth(text), today), true)), today)) {
+      const mark = PLACE_MARK.exec(line);
+      if (mark && !mark[2]) { section = mark[1]; continue; }
+      const place = mark ? mark[1] : section;
+      for (const raw of (mark ? mark[2] : line).replace(/^[ \t]*\d{1,2}[、）．](?!\d)/, '').split(/[\n\r,，、;；]+/)) parts.push({ raw, place });
+    }
+    for (let { raw, place } of parts) {
       raw = raw.replace(/^[\s\-•*·●]*\d+[.)](?!\d)\s*/, '').replace(/^[\s\-•*·●]+/, '').trim(); if (!raw) continue;
       let qty = 1, name = raw, m, given = null, forceLoc = null;
       const lm = name.match(new RegExp(`\\s*[@\uff20]\\s*(${LOC_WORD})\\s*`));
@@ -1371,7 +1419,9 @@
       // 沒打 @ 但單獨隔開寫了位置(「豆腐 12/3 冷凍」):當作指定位置,否則日期會跟著黏在品名裡
       const word = !lm && name.match(new RegExp(`\\s+(${LOC_WORD})(?=\\s|$)`));
       if (word) { forceLoc = locName(word[1]); name = (name.slice(0, word.index) + name.slice(word.index + word[0].length)).trim(); }
-      const made = takePast(name, MFG_DATE, today), bought = takePast(made.line, BUY_DATE, today);
+      const made = takePast(name, MFG_DATE, today);
+      let bought = takePast(made.line, BUY_DATE, today);
+      if (!bought.date) bought = takeAgo(bought.line, today);
       name = bought.line;
       if (NOT_EXPIRY.some(re => re.test(name))) { skipped.push(raw); continue; }
       // 日期後面又寫數量(「鮮奶 12/3 x2」「鮮奶 12/3 2瓶」):先把數量拿掉,日期才在結尾
@@ -1390,12 +1440,14 @@
       name = name.trim().replace(/(?<=[^\d\s])\s*[:\uff1a]$/, '');
       if (!name || /[\d]\s*[\/.\-:]\s*$|[\/.\-:]$/.test(name) || name.length > 40 || !(qty >= 1 && qty <= 99)) { skipped.push(raw); continue; }
       // 同名但到期日或指定的存放位置不同,是兩批東西,分開記(併在一起會弄丟其中一個日期)
-      const key = [name.replace(/\s+/g, '').toLowerCase(), given || '', forceLoc || '', made.date || '', bought.date || ''].join('|'), prev = map.get(key);
+      const key = [name.replace(/\s+/g, '').toLowerCase(), given || '', forceLoc || place, made.date || '', bought.date || ''].join('|'), prev = map.get(key);
       if (prev) { prev.quantity = Math.min(99, prev.quantity + qty); continue; }
       const past = recallItem(history, name, today), hint = hints[nameKey(name)];
       const guessed = past || guessCategory(name) || (hint ? { category: hint, location: '冷藏' } : null);
       let g = guessed || { category: '其他', location: '冷藏' };
-      if (forceLoc && forceLoc !== g.location) g = { category: g.category, location: forceLoc };
+      // 品名自己寫的位置優先;其次是段落標題。口語的「冰箱」包含冷凍庫:猜得出是冷凍品就仍放冷凍
+      const want = forceLoc || (place === '\u51b0\u7bb1' && g.location === '冷凍' ? '冷凍' : place && locName(place));
+      if (want && want !== g.location) g = { category: g.category, location: want };
       const loc = LOCATIONS.find(l => l.name === g.location);
       const purchase = bought.date || today;
       const exp = given || estimateExpiry(name, g.category, g.location, purchase, history);
@@ -1438,7 +1490,9 @@
   function appendLine(text, line) {
     const cur = String(text || '').replace(/\s+$/, '');
     if (!line || cur.split('\n').some(l => l.trim() === line)) return cur;
-    return cur ? `${cur}\n${line}` : line;
+    // 前面是照位置分段寫的:先空一行結束段落,接上去的品項才不會被算進最後那個位置
+    const gap = markPlaces(cur.split('\n')).some(l => /^\u0001[^\u0001]+\u0001$/.test(l)) ? '\n\n' : '\n';
+    return cur ? `${cur}${gap}${line}` : line;
   }
 
   // ---- 快到期食材想菜色(需 sample 能力;只送品名與剩餘天數,不送其他資料) ----

@@ -766,7 +766,7 @@
       if (bulkCtl !== ctl) return;
       const list = HK.parseScanMulti(raw, today(), state.items);
       if (!list.length) { msg.textContent = '沒有認出商品，請換一張或手動輸入。'; return; }
-      const cur = $('bulkText').value.trim(); $('bulkText').value = (cur ? cur + '\n' : '') + HK.scanToBulkText(list); HK.scanHints(list, scanHints); saveDraft(); bulkSync();
+      $('bulkText').value = HK.appendLine($('bulkText').value.trim(), HK.scanToBulkText(list)); HK.scanHints(list, scanHints); saveDraft(); bulkSync();
       msg.textContent = `認出 ${list.length} 項，已加到上方文字框，請檢查後再加入（沒看到日期的會用品名估算）。`;
     } catch (err) { if (bulkCtl === ctl) aiFailed(ctl.signal.aborted ? { code: 'cancelled' } : err, 'scan', msg, btn, $('bulkText')); }
     finally { if (bulkCtl === ctl) { bulkCtl = null; btn.textContent = BULK_LABEL; } }

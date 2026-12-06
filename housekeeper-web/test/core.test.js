@@ -1914,3 +1914,46 @@ test('undoDiscardOne:加回數量;原本那筆不在了就讓丟掉的回到待�
   assert.strictEqual(HK.undoDiscardOne(r.rest, undefined), null);
   assert.strictEqual(HK.undoDiscardOne(r.rest, HK.reopenItem(r.tossed)), null);
 });
+
+test('parseBulk:照存放位置分段的清單,位置標題不會變成品名', () => {
+  const t = '2026-12-06';
+  const rows = s => HK.parseBulk(s, t).items.map(i => `${i.name}@${i.location}x${i.quantity}`);
+  assert.deepStrictEqual(rows('冷凍\n水餃\n雞腿\n冷藏\n鮮奶'), ['水餃@冷凍x1', '雞腿@冷凍x1', '鮮奶@冷藏x1']);
+  assert.deepStrictEqual(rows('【冷凍庫】\n雞腿 x2\n\n衛生紙'), ['雞腿@冷凍x2', '衛生紙@櫃子x1'].map((x, k) => (k ? rows('衛生紙')[0] : x)));
+  assert.deepStrictEqual(rows('冷凍:\n\n雞腿、豬肉'), ['雞腿@冷凍x1', '豬肉@冷凍x1']);
+  assert.deepStrictEqual(rows('冰箱\uff1a鮮奶、水餃\n餅乾'), ['鮮奶@冷藏x1', '水餃@冷凍x1', rows('餅乾')[0]]);
+  assert.deepStrictEqual(rows('冷凍\n鮮奶 @冷藏'), ['鮮奶@冷藏x1']);
+  assert.deepStrictEqual(rows('冷凍\n雞腿\n冷藏\n雞腿'), ['雞腿@冷凍x1', '雞腿@冷藏x1']);
+  // 標題下一行的日期不接到標題上;品名下一行的日期照舊接回
+  const r = HK.parseBulk('冰箱:鮮奶\n有效期限 12/20', t).items;
+  assert.deepStrictEqual([r.length, r[0].name, r[0].expiry], [1, '鮮奶', '2026-12-20']);
+  // 單獨一個位置詞(要買冰箱、藥箱)和「冷凍水餃」仍是品名
+  assert.deepStrictEqual(HK.parseBulk('藥箱', t).items.map(i => i.name), ['藥箱']);
+  assert.deepStrictEqual(HK.parseBulk('冷凍水餃', t).items.map(i => i.name), ['冷凍水餃']);
+  assert.deepStrictEqual(HK.parseShopInput('冰箱').map(i => i.name), ['冰箱']);
+  assert.deepStrictEqual(HK.parseShopInput('冷凍\n水餃\n冰箱:鮮奶').map(i => i.name), ['水餃', '鮮奶']);
+});
+
+test('parseBulk:有「到期/到」字樣的幾號認成日期;只寫號數不認', () => {
+  const one = (s, t = '2026-12-06') => { const i = HK.parseBulk(s, t).items[0]; return [i.name, i.estimated ? null : i.expiry]; };
+  for (const s of ['鮮奶 20號到期', '鮮奶 到20號', '鮮奶 20日到期', '鮮奶 有效期限20號', '鮮奶 到期日:20號']) assert.deepStrictEqual(one(s), ['鮮奶', '2026-12-20'], s);
+  assert.deepStrictEqual(one('鮮奶 5號到期'), ['鮮奶', '2026-12-05']);
+  assert.deepStrictEqual(one('鮮奶 2號到期'), ['鮮奶', '2027-01-02']);
+  for (const s of ['鮮奶 20號', '電池 5號', '鮮奶 下個月 5號到期', '鮮奶 32號到期']) assert.strictEqual(one(s)[1], null, s);
+  assert.strictEqual(one('鮮奶 31號到期', '2026-11-10')[1], null);
+});
+
+test('parseBulk:「昨天買」「前天買的」記成購買日', () => {
+  const t = '2026-12-06';
+  for (const [s, day] of [['鮮奶 昨天買', '2026-12-05'], ['昨天買的鮮奶', '2026-12-05'], ['鮮奶(前天買的)', '2026-12-04'], ['鮮奶 今天剛買', t]]) {
+    const i = HK.parseBulk(s, t).items[0];
+    assert.deepStrictEqual([i.name, i.purchase, i.estimated], ['鮮奶', day, true], s);
+  }
+  const both = HK.parseBulk('鮮奶 昨天買 12/12', t).items[0];
+  assert.deepStrictEqual([both.name, both.purchase, both.expiry], ['鮮奶', '2026-12-05', '2026-12-12']);
+});
+
+test('appendLine:接在分段清單後面的品項不沿用段落的位置', () => {
+  const text = HK.appendLine('冷凍\n雞腿', '鮮奶');
+  assert.deepStrictEqual(HK.parseBulk(text, '2026-12-06').items.map(i => `${i.name}@${i.location}`), ['雞腿@冷凍', '鮮奶@冷藏']);
+});
