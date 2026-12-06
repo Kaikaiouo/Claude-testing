@@ -1989,3 +1989,31 @@ test('一次新增:「月底前」「明天前」「3天內」「這週內」當
   // 沒有空格隔開、或品名開頭的「3天內」不當日期
   assert.strictEqual(exp('3天內 便當'), null);
 });
+
+test('亂數輸入:解析器不丟錯、日期格式合法、長輸入不卡', () => {
+  let seed = 1;
+  const r = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const V = ['鮮奶', '雞蛋', '2', '兩', '瓶', '盒', '12/20', '2026', '-', '.', '/', '(', ')', '週五', '前', '跟', '和', 'x',
+    '冷凍:', '【冷藏】', '\n', '  ', '製造日期', '有效期限', '到期', '號', '20', '月底', '3天內', '1/2', '$85', '□',
+    '、', ',', '，', '　', 'EXP', '03/2028', '半打', '一打', '昨天買', '今天', '"', '[', '{', 'null'];
+  const gen = () => {
+    let s = '';
+    const n = 1 + Math.floor(r() * 25);
+    for (let k = 0; k < n; k++) s += V[Math.floor(r() * V.length)] + (r() < 0.4 ? ' ' : '');
+    return s;
+  };
+  for (let i = 0; i < 3000; i++) {
+    const s = gen();
+    const o = HK.parseBulk(s, '2026-12-06');
+    for (const it of o.items) {
+      assert.ok(Number.isInteger(it.quantity) && it.quantity >= 1 && it.quantity <= 99, s);
+      if (it.expiry) assert.match(it.expiry, /^\d{4}-\d\d-\d\d$/, s);
+    }
+    HK.parseCSV(s, '2026-12-06');
+    HK.parseShopInput(s);
+    HK.parseBackup(s, '2026-12-06');
+  }
+  const t = Date.now();
+  HK.parseBulk('鮮奶 12/20 '.repeat(2000), '2026-12-06');
+  assert.ok(Date.now() - t < 2000, '長輸入太慢');
+});
