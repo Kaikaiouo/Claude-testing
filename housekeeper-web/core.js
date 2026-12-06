@@ -1423,6 +1423,7 @@
       let bought = takePast(made.line, BUY_DATE, today);
       if (!bought.date) bought = takeAgo(bought.line, today);
       name = bought.line;
+      name = name.replace(/(?<=[\d\u865f\u65e5])\s*[\u4ee5\u4e4b]\u524d(?=\s|$)/, ' \u524d').replace(/(?<=\u9031[\u4e00-\u516d\u65e5\u5929\u672b])\s*(?:[\u4ee5\u4e4b])?\u524d(?:\s*(?:\u8981|\u5f97)?(?:\u559d|\u5403|\u7528)\u5b8c)?(?=\s|$)/, ''); // 「12/20以前」當「12/20前」;「週五前」當「週五」
       name = name.replace(/(?<=[\d\u865f\u65e5])\s*(?:\u4e4b?\u524d)?\s*(?:\u8981|\u5f97)?(?:\u559d|\u5403|\u7528)\u5b8c$/, ' \u524d').trim(); // 「12/20前喝完」當「12/20前」
       if (NOT_EXPIRY.some(re => re.test(name))) { skipped.push(raw); continue; }
       // 日期後面又寫數量(「鮮奶 12/3 x2」「鮮奶 12/3 2瓶」):先把數量拿掉,日期才在結尾

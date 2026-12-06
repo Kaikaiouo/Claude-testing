@@ -1968,3 +1968,11 @@ test('一次新增:數量後的「跟/和/還有」分項、「前喝完」、�
   assert.deepEqual(r('豆腐 12/20 前吃完')[0], ['豆腐', '2026-12-20']);
   assert.deepEqual(r('鮮奶20號到期')[0], ['鮮奶', '2026-12-20']);
 });
+
+test('一次新增:「12/20以前」「週五前」「週末之前吃完」', () => {
+  const r = (t) => HK.parseBulk(t, '2026-12-06').items.map(i => [i.name, i.expiry, i.estimated]);
+  assert.deepEqual(r('鮮奶 12/20以前'), [['鮮奶', '2026-12-20', false]]);
+  assert.deepEqual(r('吐司 週五前'), [['吐司', '2026-12-11', false]]);
+  assert.deepEqual(r('優格 週末之前吃完'), [['優格', '2026-12-06', false]]);
+  assert.equal(r('前天買的牛奶')[0][0], '牛奶'); // 不受影響
+});
