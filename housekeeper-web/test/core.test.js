@@ -1539,7 +1539,7 @@ test('批次新增：週、月、年後與月底、年底', () => {
 
 test('批次新增：像日期但沒讀成日期的寫法要提醒', () => {
   const text = line => HK.unreadDateText(HK.parseBulk(line, '2026-12-01').items, '2026-12-01');
-  for (const line of ['餅乾 下個月', '鮮奶 明年3月', '優格 3天內', '豆腐 下週']) assert.match(text(line), /沒有讀成到期日/, line);
+  for (const line of ['餅乾 下個月', '鮮奶 明年3月', '豆腐 下週']) assert.match(text(line), /沒有讀成到期日/, line);
   for (const line of ['電池 5號', '奶粉 6個月', '鮮奶 12/5', '雞蛋', '餅乾 下個月底']) assert.strictEqual(text(line), '', line);
 });
 
@@ -1975,4 +1975,17 @@ test('一次新增:「12/20以前」「週五前」「週末之前吃完」', ()
   assert.deepEqual(r('吐司 週五前'), [['吐司', '2026-12-11', false]]);
   assert.deepEqual(r('優格 週末之前吃完'), [['優格', '2026-12-06', false]]);
   assert.equal(r('前天買的牛奶')[0][0], '牛奶'); // 不受影響
+});
+
+test('一次新增:「月底前」「明天前」「3天內」「這週內」當最後期限', () => {
+  const mon = '2026-11-30'; // 週一
+  const exp = t => { const i = HK.parseBulk(t, mon).items[0]; return i.estimated ? null : `${i.name} ${i.expiry}`; };
+  assert.strictEqual(exp('鮮奶 月底前'), '鮮奶 2026-11-30');
+  assert.strictEqual(exp('鮮奶 年底之前喝完'), '鮮奶 2026-12-31');
+  assert.strictEqual(exp('優格 明天前'), '優格 2026-12-01');
+  assert.strictEqual(exp('優格 3天內'), '優格 2026-12-03');
+  assert.strictEqual(exp('優格 兩週內吃完'), '優格 2026-12-14');
+  assert.strictEqual(exp('優格 這週內'), '優格 2026-12-06');
+  // 沒有空格隔開、或品名開頭的「3天內」不當日期
+  assert.strictEqual(exp('3天內 便當'), null);
 });
