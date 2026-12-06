@@ -1216,7 +1216,7 @@
     });
   }
   // 只寫幾號:要有「到期/期限/到」這類字才認(「5號電池」是尺寸),也要和品名隔開
-  const DATE_DAY = new RegExp(`^(.*?)(?:(?:\\s+(?:\u5230|\u81f3)\\s*|${DATE_LABEL}\\s*[:\\uff1a]?\\s*)(\\d{1,2})[\u865f\u65e5]\\s*(?:\u524d|\u6b62|\u5230\u671f|\u904e\u671f)?|\\s+(\\d{1,2})[\u865f\u65e5]\\s*(?:\u6b62|\u5230\u671f|\u904e\u671f))$`, 'i');
+  const DATE_DAY = new RegExp(`^(.*?)(?:(?:\\s+(?:\u5230|\u81f3)\\s*|${DATE_LABEL}\\s*[:\\uff1a]?\\s*)(\\d{1,2})[\u865f\u65e5]\\s*(?:\u524d|\u6b62|\u5230\u671f|\u904e\u671f)?|\\s+(\\d{1,2})[\u865f\u65e5]\\s*(?:\u6b62|\u5230\u671f|\u904e\u671f)|(?<![\\d\\s])(\\d{1,2})[\u865f\u65e5]\\s*(?:\u5230\u671f|\u904e\u671f))$`, 'i');
   // 本月的那一天;已經過了超過 3 天才算下個月(剛過的寧可顯示過期,不要晚估一個月)
   function dayOnly(d, today) {
     if (parseDay(today) === null) return null;
@@ -1263,7 +1263,7 @@
     const m = DATE_SOLID.exec(text) || DATE_TAIL.exec(text);
     if (!m) {
       const dd = DATE_DAY.exec(text); if (!dd) return null;
-      const name = stripLabel(dd[1]), date = dayOnly(+(dd[2] || dd[3]), today);
+      const name = stripLabel(dd[1]), date = dayOnly(+(dd[2] || dd[3] || dd[4]), today);
       return name && date && !/\u6708$/.test(name) ? { name, date } : null; // 「下個月 5號」指哪天不在這裡猜
     }
     const name = stripLabel(m[1]); if (!name) return null;
@@ -1409,7 +1409,7 @@
       const mark = PLACE_MARK.exec(line);
       if (mark && !mark[2]) { section = mark[1]; continue; }
       const place = mark ? mark[1] : section;
-      for (const raw of (mark ? mark[2] : line).replace(/^[ \t]*\d{1,2}[、）．](?!\d)/, '').split(/[\n\r,，、;；]+/)) parts.push({ raw, place });
+      for (const raw of (mark ? mark[2] : line).replace(/^[ \t]*\d{1,2}[、）．](?!\d)/, '').split(/[\n\r,，、;；]+|(?<=[瓶盒包袋罐顆個條片組入把支根串束塊打]|[x×]\s?\d{1,2})\s*(?:跟|和|與|及|還有|以及)\s*(?=[^\s\d])/)) parts.push({ raw, place });
     }
     for (let { raw, place } of parts) {
       raw = raw.replace(/^[\s\-•*·●]*\d+[.)](?!\d)\s*/, '').replace(/^[\s\-•*·●]+/, '').trim(); if (!raw) continue;
@@ -1423,6 +1423,7 @@
       let bought = takePast(made.line, BUY_DATE, today);
       if (!bought.date) bought = takeAgo(bought.line, today);
       name = bought.line;
+      name = name.replace(/(?<=[\d\u865f\u65e5])\s*(?:\u4e4b?\u524d)?\s*(?:\u8981|\u5f97)?(?:\u559d|\u5403|\u7528)\u5b8c$/, ' \u524d').trim(); // 「12/20前喝完」當「12/20前」
       if (NOT_EXPIRY.some(re => re.test(name))) { skipped.push(raw); continue; }
       // 日期後面又寫數量(「鮮奶 12/3 x2」「鮮奶 12/3 2瓶」):先把數量拿掉,日期才在結尾
       name = dateLast(normalizeCount(name));

@@ -1957,3 +1957,14 @@ test('appendLine:接在分段清單後面的品項不沿用段落的位置', () 
   const text = HK.appendLine('冷凍\n雞腿', '鮮奶');
   assert.deepStrictEqual(HK.parseBulk(text, '2026-12-06').items.map(i => `${i.name}@${i.location}`), ['雞腿@冷凍', '鮮奶@冷藏']);
 });
+
+test('一次新增:數量後的「跟/和/還有」分項、「前喝完」、沒空格的「20號到期」', () => {
+  const r = (t) => HK.parseBulk(t, '2026-12-06').items.map(i => [i.name, i.expiry || i.expiryDate]);
+  assert.deepEqual(r('鮮奶一瓶、蛋一盒跟吐司').map(x => x[0]), ['鮮奶', '蛋', '吐司']);
+  assert.deepEqual(r('鮮奶一瓶跟蛋一盒').map(x => x[0]), ['鮮奶', '蛋']);
+  assert.deepEqual(r('豆腐 x2 還有 吐司').map(x => x[0]), ['豆腐', '吐司']);
+  assert.deepEqual(r('牛奶和麥片').map(x => x[0]), ['牛奶和麥片']); // 沒有數量在前不拆
+  assert.deepEqual(r('鮮奶 12/20前喝完')[0], ['鮮奶', '2026-12-20']);
+  assert.deepEqual(r('豆腐 12/20 前吃完')[0], ['豆腐', '2026-12-20']);
+  assert.deepEqual(r('鮮奶20號到期')[0], ['鮮奶', '2026-12-20']);
+});
