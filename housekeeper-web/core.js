@@ -170,10 +170,16 @@
 
   // 編輯表單儲存:next 是 makeItem 的結果。處理狀態與建立時間沿用舊的;
   // 位置或到期日有改才放棄「復原冷凍」;開封中的物品若手動改了到期日,「復原開封」不可蓋掉新日期
+  // 開封中只改「開封後幾天」:從開封日重算到期日,但不超過開封前的到期日
   function applyEdit(old, next) {
     const r = Object.assign({}, old, next, { done: old.done, doneAt: old.doneAt, createdAt: old.createdAt });
     if (next.location !== old.location || next.expiry !== old.expiry) { delete r.locationBeforeFreeze; delete r.expiryBeforeFreeze; delete r.tempCBeforeFreeze; }
     if (r.openedAt && next.expiry !== old.expiry) r.expiryBeforeOpen = next.expiry;
+    else if (r.openedAt && !old.done && okOpenDays(next.openDays) !== okOpenDays(old.openDays)) {
+      const base = r.expiryBeforeOpen || old.expiry, days = openedDays(r.category, r.location, r.openDays), cap = days ? addDays(r.openedAt, days) : base;
+      r.expiryBeforeOpen = base; r.expiry = cap < base ? cap : base;
+      if (cap < base) r.estimated = true;
+    }
     return r;
   }
 

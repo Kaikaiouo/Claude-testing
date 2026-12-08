@@ -2159,3 +2159,22 @@ test('冷凍期間開封後復原冷凍:仍算開封,復原開封不會變成冷
   assert.equal(plain.expiry, '2026-12-20');
   assert.equal(plain.openedAt, undefined);
 });
+
+test('applyEdit:開封中改開封天數,到期日從開封日重算且不超過開封前的日期', () => {
+  const sauce = HK.makeItem({ name: '醬料', category: '調味料', location: '冷藏', quantity: 1, expiry: '2027-06-01' }, '2026-12-08').item;
+  const opened = HK.openItem(sauce, '2026-12-08').item; // 類別預設 90 天
+  const edit = (from, f) => HK.applyEdit(from, HK.makeItem(Object.assign({}, from, f), '2026-12-10', from.id).item);
+  const short = edit(opened, { openDays: 7 });
+  assert.strictEqual(short.expiry, '2026-12-15');
+  assert.strictEqual(short.expiryBeforeOpen, '2027-06-01');
+  assert.strictEqual(short.estimated, true);
+  assert.strictEqual(edit(short, { openDays: 30 }).expiry, '2027-01-07'); // 改長也跟著
+  assert.strictEqual(edit(short, { openDays: 365 }).expiry, '2027-06-01'); // 最多回到開封前
+  assert.strictEqual(edit(short, { openDays: '' }).expiry, opened.expiry); // 清空回類別預設
+  assert.strictEqual(HK.unopenItem(short).expiry, '2027-06-01');
+  assert.strictEqual(edit(short, { notes: '放門邊' }).expiry, '2026-12-15'); // 沒改天數不動
+  assert.strictEqual(edit(opened, { openDays: 7, expiry: '2026-12-31' }).expiry, '2026-12-31'); // 同時手改日期以手改為準
+  assert.strictEqual(edit(sauce, { openDays: 7 }).expiry, '2027-06-01'); // 還沒開封不動
+  const done = Object.assign({}, opened, { done: true, doneAt: 1 });
+  assert.strictEqual(edit(done, { openDays: 7 }).expiry, done.expiry);
+});
