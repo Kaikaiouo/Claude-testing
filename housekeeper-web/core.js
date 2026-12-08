@@ -1146,7 +1146,8 @@
     const tt = parseDay(today); if (tt === null) return null;
     if (y) { const s = `${y}-${pad(+mo)}-${pad(+d)}`; return parseDay(s) !== null ? s : null; }
     const yr = new Date(tt).getUTCFullYear();
-    for (const yy of [yr, yr + 1]) { const s = `${yy}-${pad(+mo)}-${pad(+d)}`, t = parseDay(s); if (t !== null && t >= tt - 30 * 86400000) return s; }
+    for (const yy of [yr - 1, yr, yr + 1]) { // 去年也要看:1 月初打「12/30」是剛過期,不是一年後
+       const s = `${yy}-${pad(+mo)}-${pad(+d)}`, t = parseDay(s); if (t !== null && t >= tt - 30 * 86400000) return s; }
     return null;
   }
   // 從行尾取出到期日:「12/3」「12月3號」「115/12/3」(民國)「20261203」,前面可有「有效期限:」,外面可有括號
@@ -1217,10 +1218,13 @@
   }
   // 只寫幾號:要有「到期/期限/到」這類字才認(「5號電池」是尺寸),也要和品名隔開
   const DATE_DAY = new RegExp(`^(.*?)(?:(?:\\s+(?:\u5230|\u81f3)\\s*|${DATE_LABEL}\\s*[:\\uff1a]?\\s*)(\\d{1,2})[\u865f\u65e5]\\s*(?:\u524d|\u6b62|\u5230\u671f|\u904e\u671f)?|\\s+(\\d{1,2})[\u865f\u65e5]\\s*(?:\u6b62|\u5230\u671f|\u904e\u671f)|(?<![\\d\\s])(\\d{1,2})[\u865f\u65e5]\\s*(?:\u5230\u671f|\u904e\u671f))$`, 'i');
-  // 本月的那一天;已經過了超過 3 天才算下個月(剛過的寧可顯示過期,不要晚估一個月)
+  // 本月的那一天;已經過了超過 3 天才算下個月(剛過的寧可顯示過期,不要晚估一個月)。
+  // 月初也一樣:12/1 打「30號」是昨天(11/30),不是 12/30
   function dayOnly(d, today) {
     if (parseDay(today) === null) return null;
     const y = +today.slice(0, 4), m = +today.slice(5, 7);
+    const last = `${m === 1 ? y - 1 : y}-${pad(m === 1 ? 12 : m - 1)}-${pad(d)}`, ago = daysLeft(last, today);
+    if (ago !== null && ago >= -3) return last;
     const next = +today.slice(8, 10) - d > 3;
     const s = `${y + (next && m === 12 ? 1 : 0)}-${pad(next ? m % 12 + 1 : m)}-${pad(d)}`;
     return parseDay(s) !== null ? s : null;

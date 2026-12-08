@@ -1439,7 +1439,9 @@ test('介面文案:中文旁邊用全形標點', () => {
   // 頁面上看得到的文字與提示屬性
   const html = read('index.html').replace(/<(style|script)[\s\S]*?<\/\1>|<!--[\s\S]*?-->/g, '');
   const attrs = [...html.matchAll(/(?:placeholder|aria-label|title)="([^"]*)"/g)].map(m => m[1]);
-  for (const s of [...html.split(/<[^>]*>/), ...attrs]) assert.ok(!bad.test(s), s.trim());
+  // HTML 實體(&#10; 換行)的分號不是文案標點;改成全形會讓提示字多出分號
+  assert.ok(!/&#?\w+\uff1b/.test(html), 'HTML 實體的分號被改成全形');
+  for (const s of [...html.split(/<[^>]*>/), ...attrs]) assert.ok(!bad.test(s.replace(/&#?\w+;/g, '\n')), s.trim());
   const shown = [HK.bannerText(2, 1, 3), HK.freezeText([{ name: '雞胸肉' }]), HK.shopPutText(2, ['神祕商品']),
     HK.syncText(false, 10), HK.syncText(true, 300000), HK.saveErrorText('cancelled'),
     HK.expiringText([HK.makeItem({ name: '鮮奶', category: '乳製品', location: '冷藏', quantity: 1, purchase: '2026-12-01', expiry: '2026-12-03' }, '2026-12-01').item], '2026-12-01')];
@@ -2016,4 +2018,19 @@ test('亂數輸入:解析器不丟錯、日期格式合法、長輸入不卡', (
   const t = Date.now();
   HK.parseBulk('鮮奶 12/20 '.repeat(2000), '2026-12-06');
   assert.ok(Date.now() - t < 2000, '長輸入太慢');
+});
+
+test('跨年、跨月:沒寫年份或只寫幾號,剛過期的日期不會被推到一年或一個月後', () => {
+  const one = (text, today) => HK.parseBulk(text, today).items[0].expiry;
+  assert.strictEqual(one('鮮奶 12/30', '2027-01-03'), '2026-12-30');
+  assert.strictEqual(one('鮮奶 12月4日', '2027-01-03'), '2026-12-04'); // 30 天前
+  assert.strictEqual(one('鮮奶 12/3', '2027-01-03'), '2027-12-03');   // 超過 30 天,照舊算今年
+  assert.strictEqual(one('鮮奶 1/5', '2026-12-28'), '2027-01-05');
+  assert.strictEqual(one('鮮奶 12/30(三)', '2027-01-03'), '2026-12-30');
+  assert.strictEqual(one('蛋 30號到期', '2026-12-01'), '2026-11-30');
+  assert.strictEqual(one('蛋 31號到期', '2027-01-02'), '2026-12-31');
+  assert.strictEqual(one('蛋 30號到期', '2027-01-03'), '2027-01-30'); // 過了超過 3 天
+  assert.strictEqual(one('蛋 5號到期', '2026-12-28'), '2027-01-05');
+  assert.strictEqual(one('蛋 28號到期', '2027-03-02'), '2027-02-28');
+  assert.strictEqual(one('蛋 30號到期', '2027-03-02'), '2027-03-30'); // 2 月沒有 30 號
 });
