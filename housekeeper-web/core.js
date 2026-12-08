@@ -108,6 +108,12 @@
   function unfreezeItem(item) {
     if (!item.locationBeforeFreeze) return item;
     const r = Object.assign({}, item, { location: item.locationBeforeFreeze, tempC: item.tempCBeforeFreeze === undefined ? null : item.tempCBeforeFreeze, expiry: item.expiryBeforeFreeze || item.expiry });
+    // 冷凍期間才開封的:放回原位置後仍是開封過的,開封天數照算,「復原開封」要回到冷凍前的到期日(不是冷凍的長天數)
+    if (r.openedAt) {
+      const days = openedDays(r.category, r.location, r.openDays), cap = days ? addDays(r.openedAt, days) : item.expiry;
+      r.expiryBeforeOpen = r.expiry;
+      if (cap < r.expiry) r.expiry = cap;
+    }
     delete r.locationBeforeFreeze; delete r.expiryBeforeFreeze; delete r.tempCBeforeFreeze; return r;
   }
 

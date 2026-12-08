@@ -2140,3 +2140,22 @@ test('一次新增復原:打過的內容整份回來,之後另外打的不蓋掉
   const sect = '冷凍:\n水餃';
   assert.deepStrictEqual(names(HK.undoneDraft(sect, '', '鮮奶')), ['水餃|1|冷凍', '鮮奶|1|冷藏']);
 });
+
+test('冷凍期間開封後復原冷凍:仍算開封,復原開封不會變成冷凍的長天數', () => {
+  const t = '2026-12-08';
+  const milk = HK.makeItem({ name: '鮮奶', category: '乳製品', location: '冷藏', quantity: 1, expiry: '2026-12-20', openDays: 5 }, t).item;
+  const opened = HK.openItem(HK.freezeItem(milk, t).item, t).item;
+  const back = HK.unfreezeItem(opened);
+  assert.equal(back.location, '冷藏');
+  assert.equal(back.openedAt, t);
+  assert.equal(back.expiry, '2026-12-13');
+  assert.equal(HK.unopenItem(back).expiry, '2026-12-20');
+  // 冷凍前的到期日比開封期限早:不往後延
+  const short = HK.unfreezeItem(HK.openItem(HK.freezeItem(Object.assign({}, milk, { expiry: '2026-12-10' }), t).item, t).item);
+  assert.equal(short.expiry, '2026-12-10');
+  assert.equal(HK.unopenItem(short).expiry, '2026-12-10');
+  // 先復原開封再復原冷凍:回到原本的樣子
+  const plain = HK.unfreezeItem(HK.unopenItem(opened));
+  assert.equal(plain.expiry, '2026-12-20');
+  assert.equal(plain.openedAt, undefined);
+});
