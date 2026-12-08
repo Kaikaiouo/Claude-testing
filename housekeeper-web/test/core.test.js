@@ -2121,3 +2121,22 @@ test('草稿:標記是上次沒加入的內容', () => {
   assert.strictEqual(HK.draftText(d, '2026-12-08'), '接回上次沒加入的內容。');
   assert.match(HK.draftText(d, '2026-12-09'), /12\/8 上次沒加入的內容/);
 });
+
+test('一次新增復原:打過的內容整份回來,之後另外打的不蓋掉', () => {
+  const typed = '鮮奶 x2\n雞蛋\n豆腐 2/30到期';
+  const left = HK.parseBulk(typed, '2026-12-08').left;
+  assert.strictEqual(left, '豆腐 2/30到期');
+  assert.strictEqual(HK.undoneDraft(typed, left, ''), typed);
+  assert.strictEqual(HK.undoneDraft(typed, left, left), typed);
+  assert.strictEqual(HK.undoneDraft(typed, left, left + '\n吐司'), typed + '\n\n吐司');
+  assert.strictEqual(HK.undoneDraft(typed, '', '吐司'), typed + '\n\n吐司');
+  assert.strictEqual(HK.undoneDraft(typed, left, '豆腐 2/28到期'), typed + '\n\n豆腐 2/28到期');
+  assert.strictEqual(HK.undoneDraft(typed, left, typed), typed);
+  assert.strictEqual(HK.undoneDraft(typed, '', typed + '\n吐司'), typed + '\n吐司');
+  // 放回去的清單解析結果和原本一樣
+  const names = t => HK.parseBulk(t, '2026-12-08').items.map(i => `${i.name}|${i.quantity}|${i.location}`);
+  assert.deepStrictEqual(names(HK.undoneDraft(typed, left, left)), names(typed));
+  // 原本是照位置分段寫的:後面接的內容不會算進最後那個位置
+  const sect = '冷凍:\n水餃';
+  assert.deepStrictEqual(names(HK.undoneDraft(sect, '', '鮮奶')), ['水餃|1|冷凍', '鮮奶|1|冷藏']);
+});

@@ -840,13 +840,14 @@
   onBackdrop('bulkWrap', () => dismissBulk());
   $('bulkSave').onclick = () => {
     const r = bulkParse(); if (!r.items.length) return;
+    const typed = $('bulkText').value, savedOn = today(), typedHints = scanHints;
     state.items.push(...r.items); closeBulk(); commit();
     // 沒加入的行存回草稿,不跟著面板一起消失
     const missed = r.skipped.length + r.over.length, hints = scanHints;
     if (missed) lsSet(DRAFT, JSON.stringify({ text: r.left, day: today(), hints, left: true }));
     const ids = new Set(r.items.map(i => i.id));
     const guessed = r.items.filter(i => i.estimated).length;
-    snack(`已加入 ${r.items.length} 項${guessed ? `（${guessed === r.items.length ? '' : `其中 ${guessed} 項`}到期日為估算）` : ''}${missed ? `，另有 ${missed} 項沒加入` : ''}`, '復原', () => { state.items = state.items.filter(i => !ids.has(i.id)); commit(); }, missed ? UNDO_MS : undefined);
+    snack(`已加入 ${r.items.length} 項${guessed ? `（${guessed === r.items.length ? '' : `其中 ${guessed} 項`}到期日為估算）` : ''}${missed ? `，另有 ${missed} 項沒加入` : ''}`, '復原', () => { state.items = state.items.filter(i => !ids.has(i.id)); commit(); bringBack(typed, r.left, typedHints, savedOn, ids.size); }, UNDO_MS);
     noteHiddenBulk(r.items);
     // 有估算日期:給一個直接去核對的入口(清單列出所有估算項目)
     // 有沒加入的行時改給「修改沒加入的」(估算日期仍可從統計核對),提示條才不會擠四顆按鈕
@@ -859,6 +860,16 @@
       announce(`${$('snack').querySelector('span').textContent}。可按${labels}`);
     } else if (guessed) { const check = el('button', 'ghost', '核對日期'); check.type = 'button'; check.onclick = () => runSnack(showEstimated); $('snack').append(check); }
   };
+  // 復原一次新增:打的字也要回來,不然得整份重打
+  function bringBack(typed, left, hints, day, n) {
+    const open = !$('bulkWrap').hidden, saved = open ? null : HK.readDraft(lsGet(DRAFT), today());
+    const text = HK.undoneDraft(typed, left, open ? $('bulkText').value : saved ? saved.text : '');
+    const merged = { ...hints, ...(open ? scanHints : saved ? saved.hints : {}) };
+    const show = () => { $('bulkText').value = text; scanHints = merged; draftLeft = false; saveDraft(); bulkSync(); };
+    if (open) { show(); announce('已復原\uff0c打的內容放回文字框了'); return; }
+    lsSet(DRAFT, JSON.stringify({ text, day, hints: merged, left: false }));
+    snack(`已復原 ${n} 項\uff0c打的內容還留著`, '回去修改', () => { openBulk(); if (!$('bulkText').value) show(); }, UNDO_MS); // 本機儲存不能用時從這裡帶回去
+  }
   // 一次新增的物品有被目前的搜尋或篩選擋住的:在同一個提示條補上件數與「顯示」(「復原」照舊)
   function noteHiddenBulk(added) {
     const hidden = added.length - HK.filterItems(added, currentFilters()).length;
