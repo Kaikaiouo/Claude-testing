@@ -2073,3 +2073,51 @@ test('dateProblemText 與未來購買日提醒', () => {
   assert.deepEqual(HK.dateWarnings({ expiry: '2026-12-30', purchase: '2026-12-20' }, '2026-12-08'), ['購買日在今天之後']);
   assert.deepEqual(HK.dateWarnings({ expiry: '2026-12-30', purchase: '2026-12-08' }, '2026-12-08'), []);
 });
+
+test('一次新增:超過 50 項不會默默丟掉,留給下一次', () => {
+  const names = Array.from({ length: 60 }, (_, i) => '品項' + String.fromCharCode(0x4e00 + i));
+  const r = HK.parseBulk(names.join('\n'), '2026-12-08');
+  assert.strictEqual(r.items.length, 50);
+  assert.strictEqual(r.over.length, 10);
+  assert.deepStrictEqual(HK.parseBulk(r.left, '2026-12-08').items.map(i => i.name), names.slice(50));
+  assert.match(HK.overText(r.over), /最多加入 50 項.*後面 10 項/);
+  assert.strictEqual(HK.overText([]), '');
+  // 已經收下的同名項目,超過上限後仍可併數量
+  const again = HK.parseBulk([...names, names[0]].join('\n'), '2026-12-08');
+  assert.strictEqual(again.items[0].quantity, 2);
+  assert.strictEqual(again.over.length, 10);
+});
+
+test('一次新增:沒加入的行可原樣放回,保留段落位置,不會變成別的東西', () => {
+  const T = '2026-12-08';
+  const r = HK.parseBulk('冷凍：\n雞胸肉\n水餃 4/31到期\n\n鮮奶 12/30 買\n豆腐', T);
+  assert.deepStrictEqual(r.items.map(i => i.name), ['雞胸肉', '豆腐']);
+  assert.strictEqual(r.left, '冷凍：水餃 4/31到期\n\n鮮奶 12/30 買');
+  const again = HK.parseBulk(r.left, T);
+  assert.strictEqual(again.items.length, 0);
+  assert.strictEqual(again.skipped.length, 2);
+  const fixed = HK.parseBulk(r.left.replace('4/31', '4/30'), T).items[0];
+  assert.deepStrictEqual([fixed.name, fixed.location, fixed.expiry], ['水餃', '冷凍', '2027-04-30']);
+  assert.strictEqual(HK.parseBulk('鮮奶\n雞蛋', T).left, '');
+});
+
+test('一次新增:亂數輸入放回沒加入的行,不會冒出物品', () => {
+  let seed = 7;
+  const r = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  // 詞彙不含「-」:項目符號後面接位置標題的怪行,放回時位置詞會被認出、品名變短而可加入,屬可接受
+  const V = ['鮮奶', '雞蛋', '2', '瓶', '12/20', '2026', '.', '/', '(', ')', '前', '跟', 'x', '冷凍：', '【冷藏】', '\n', '製造日期', '有效期限', '到期', '31號', '4/31', '12/30 買', '開封', '，', '昨天買'];
+  for (let i = 0; i < 3000; i++) {
+    let s = '';
+    for (let k = 1 + Math.floor(r() * 20); k > 0; k--) s += V[Math.floor(r() * V.length)] + (r() < 0.5 ? ' ' : '');
+    const o = HK.parseBulk(s, '2026-12-08');
+    if (o.left) assert.deepStrictEqual(HK.parseBulk(o.left, '2026-12-08').items.map(x => x.name), [], JSON.stringify([s, o.left]));
+  }
+});
+
+test('草稿:標記是上次沒加入的內容', () => {
+  const raw = JSON.stringify({ text: '鮮奶 4/31到期', day: '2026-12-08', left: true });
+  const d = HK.readDraft(raw, '2026-12-08');
+  assert.strictEqual(d.left, true);
+  assert.strictEqual(HK.draftText(d, '2026-12-08'), '接回上次沒加入的內容。');
+  assert.match(HK.draftText(d, '2026-12-09'), /12\/8 上次沒加入的內容/);
+});

@@ -702,12 +702,13 @@
   const SCAN_HINT = $('scanMsg').textContent, EDIT_HINT = '拍下包裝上的日期，只會更新到期日與製造日期（會使用你的 Claude 額度）。';
   function stopScan() { if (!scanCtl) return; scanCtl.abort(); scanCtl = null; $('scanBtn').textContent = SCAN_LABEL; $('scanMsg').textContent = ''; }
   function stopBulkScan() { if (!bulkCtl) return; bulkCtl.abort(); bulkCtl = null; $('bulkScan').textContent = BULK_LABEL; $('bulkScanMsg').textContent = ''; }
-  const closeBulk = () => { dropGuard(); stopBulkScan(); dropDraft(); $('bulkWrap').hidden = true; }; // 取消、放棄、加入都算處理完了
+  let draftLeft = false; // 草稿是「上次沒加入的行」
+  const closeBulk = () => { dropGuard(); stopBulkScan(); dropDraft(); draftLeft = false; $('bulkWrap').hidden = true; }; // 取消、放棄、加入都算處理完了(沒加入的行另外存回)
   const DRAFT = 'hk-bulk-draft';
   const dropDraft = () => { try { localStorage.removeItem(DRAFT); } catch (e) {} };
   function saveDraft() {
     const text = $('bulkText').value;
-    if (text.trim()) lsSet(DRAFT, JSON.stringify({ text, day: today(), hints: scanHints })); else dropDraft();
+    if (text.trim()) lsSet(DRAFT, JSON.stringify({ text, day: today(), hints: scanHints, left: draftLeft })); else dropDraft();
   }
   function showThumb(f) {
     try { if (thumbUrl) URL.revokeObjectURL(thumbUrl); thumbUrl = URL.createObjectURL(f); const t = $('scanThumb'); t.src = thumbUrl; t.hidden = false; } catch (e) { /* 預覽失敗不影響辨識 */ }
@@ -815,6 +816,7 @@
     const unread = HK.unreadDateText(r.items, today()); if (unread) lines.push(unread);
     const mfgOnly = HK.mfgOnlyText(r.items); if (mfgOnly) lines.push(mfgOnly);
     const have = HK.stockedText(HK.stockedHits(r.items, state.items), today()); if (have) lines.push(have);
+    const over = HK.overText(r.over); if (over) lines.push(over);
     const wrong = HK.dateProblemText(r.dateProblems); if (wrong) lines.push(wrong);
     const rest = r.skipped.filter(x => !r.dateProblems.some(p => p.raw === x));
     if (rest.length) lines.push(`略過無法辨識的：${rest.slice(0, 3).join('、')}${rest.length > 3 ? ` 等 ${rest.length} 行` : ''}`);
@@ -825,26 +827,37 @@
     closeForm(); openBulk(line);
   };
   function openBulk(line = '') {
-    const draft = HK.readDraft(lsGet(DRAFT), today());
+    const draft = HK.readDraft(lsGet(DRAFT), today()); draftLeft = !!draft && draft.left;
     $('bulkText').value = HK.appendLine(draft ? draft.text : '', line); scanHints = draft ? draft.hints : {};
     $('bulkDraft').hidden = !draft; $('bulkDraftMsg').textContent = draft ? HK.draftText(draft, today()) : '';
     saveDraft();
     $('bulkScanMsg').textContent = ''; $('bulkScanBox').hidden = !sampleFn || noPhotos; bulkSync(); $('bulkWrap').hidden = false; setTimeout(() => $('bulkText').focus(), 50);
   }
   $('bulkOpen').onclick = () => openBulk();
-  $('bulkClear').onclick = () => { $('bulkText').value = ''; scanHints = {}; $('bulkDraft').hidden = true; saveDraft(); bulkSync(); $('bulkText').focus(); announce('已清空'); };
+  $('bulkClear').onclick = () => { $('bulkText').value = ''; scanHints = {}; draftLeft = false; $('bulkDraft').hidden = true; saveDraft(); bulkSync(); $('bulkText').focus(); announce('已清空'); };
   $('bulkText').oninput = () => { saveDraft(); bulkSync(); };
   $('bulkCancel').onclick = closeBulk;
   onBackdrop('bulkWrap', () => dismissBulk());
   $('bulkSave').onclick = () => {
     const r = bulkParse(); if (!r.items.length) return;
     state.items.push(...r.items); closeBulk(); commit();
+    // 沒加入的行存回草稿,不跟著面板一起消失
+    const missed = r.skipped.length + r.over.length, hints = scanHints;
+    if (missed) lsSet(DRAFT, JSON.stringify({ text: r.left, day: today(), hints, left: true }));
     const ids = new Set(r.items.map(i => i.id));
     const guessed = r.items.filter(i => i.estimated).length;
-    snack(`已加入 ${r.items.length} 項${guessed ? `（${guessed === r.items.length ? '' : `其中 ${guessed} 項`}到期日為估算）` : ''}`, '復原', () => { state.items = state.items.filter(i => !ids.has(i.id)); commit(); });
+    snack(`已加入 ${r.items.length} 項${guessed ? `（${guessed === r.items.length ? '' : `其中 ${guessed} 項`}到期日為估算）` : ''}${missed ? `，另有 ${missed} 項沒加入` : ''}`, '復原', () => { state.items = state.items.filter(i => !ids.has(i.id)); commit(); }, missed ? UNDO_MS : undefined);
     noteHiddenBulk(r.items);
     // 有估算日期:給一個直接去核對的入口(清單列出所有估算項目)
-    if (guessed) { const check = el('button', 'ghost', '核對日期'); check.type = 'button'; check.onclick = () => runSnack(showEstimated); $('snack').append(check); }
+    // 有沒加入的行時改給「修改沒加入的」(估算日期仍可從統計核對),提示條才不會擠四顆按鈕
+    if (missed) {
+      const fix = el('button', 'ghost', '修改沒加入的'); fix.type = 'button';
+      // 本機儲存不能用時,內容從這裡帶回去
+      fix.onclick = () => runSnack(() => { openBulk(); if (!$('bulkText').value) { $('bulkText').value = r.left; scanHints = hints; draftLeft = true; bulkSync(); } });
+      $('snack').append(fix);
+      const labels = [...$('snack').querySelectorAll('button')].map(b => `「${b.textContent}」`).join('或');
+      announce(`${$('snack').querySelector('span').textContent}。可按${labels}`);
+    } else if (guessed) { const check = el('button', 'ghost', '核對日期'); check.type = 'button'; check.onclick = () => runSnack(showEstimated); $('snack').append(check); }
   };
   // 一次新增的物品有被目前的搜尋或篩選擋住的:在同一個提示條補上件數與「顯示」(「復原」照舊)
   function noteHiddenBulk(added) {

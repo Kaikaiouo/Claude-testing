@@ -1425,12 +1425,18 @@
   const LOC_ALIAS = { 冷藏室: '冷藏', 冰箱: '冷藏', 冷凍庫: '冷凍', 冷凍室: '冷凍', 櫥櫃: '櫃子', 藥櫃: '藥箱' };
   const LOC_WORD = ['冷藏室', '冷凍庫', '冷凍室', '冷藏', '冷凍', '冰箱', '常溫', '櫥櫃', '櫃子', '藥櫃', '藥箱'].join('|');
   const locName = w => LOC_ALIAS[w] || w;
+  const BULK_MAX = 50; // 一次新增的上限
   function parseBulk(text, today, history = [], hints = {}) {
     const unknown = new Set();
     // 分享來的清單裡原本標「估算」的日期,貼回後仍標估算
     const guessedDates = new Set(String(text || '').split(/[\r\n]+/).map(l => SHARED_ROW.exec(halfWidth(l))).filter(m => m && m[5]).map(m => `${m[1].trim()}|${m[4]}`));
     const map = new Map(), skipped = [], parts = [], dateProblems = [];
-    const badDate = (raw, why) => { skipped.push(raw); dateProblems.push({ raw, why }); };
+    // 沒加入的內容要能留給使用者改:held 是略過的、over 是超過一次上限的,都帶著段落的位置
+    const held = [], over = [];
+    const keep = (raw, place) => (place ? `${place}\uff1a${raw}` : raw);
+    let at = '';
+    const skip = raw => { skipped.push(raw); held.push(keep(raw, at)); };
+    const badDate = (raw, why) => { skip(raw); dateProblems.push({ raw, why }); };
     let section = '';
     for (const line of joinDateLines(markPlaces(listLines(dropWeekday(halfWidth(text), today), true)), today)) {
       const mark = PLACE_MARK.exec(line);
@@ -1441,6 +1447,7 @@
     for (let { raw, place } of parts) {
       raw = raw.replace(/^[\s\-•*·●]*\d+[.)](?!\d)\s*/, '').replace(/^[\s\-•*·●]+/, '').trim(); if (!raw) continue;
       let qty = 1, name = raw, m, given = null, forceLoc = null;
+      at = place;
       const lm = name.match(new RegExp(`\\s*[@\uff20]\\s*(${LOC_WORD})\\s*`));
       if (lm) { forceLoc = locName(lm[1]); name = (name.slice(0, lm.index) + ' ' + name.slice(lm.index + lm[0].length)).trim(); }
       // 沒打 @ 但單獨隔開寫了位置(「豆腐 12/3 冷凍」):當作指定位置,否則日期會跟著黏在品名裡
@@ -1456,7 +1463,7 @@
       name = name.replace(/(\s(?:這個|這|本|下個|下)?月底|\s(?:今|明|20\d{2})?年底|\s(?:今天|明天|大後天|後天)|\s(?:\d{1,3}|[一二兩三四五六七八九十]{1,3})(?:天|週|周|個月)後)\s*(?:之前|以前|前)(?:\s*(?:要|得)?(?:喝|吃|用)完)?(?=\s|$)/, '$1');
       name = name.replace(/(\s(?:\d{1,3}|[一二兩三四五六七八九十]{1,3})(?:天|週|周|個月))\s*內(?:\s*(?:要|得)?(?:喝|吃|用)完)?(?=\s|$)/, '$1後').replace(/\s(?:這|本)(?:個)?(?:週|周|星期|禮拜)內(?:\s*(?:要|得)?(?:喝|吃|用)完)?(?=\s|$)/, ' 這週日');
       if (NOT_EXPIRY.some(re => re.test(name))) {
-        if (BUY_DATE.some(re => re.test(name))) badDate(raw, 'buy'); else skipped.push(raw);
+        if (BUY_DATE.some(re => re.test(name))) badDate(raw, 'buy'); else skip(raw);
         continue;
       }
       // 日期後面又寫數量(「鮮奶 12/3 x2」「鮮奶 12/3 2瓶」):先把數量拿掉,日期才在結尾
@@ -1475,10 +1482,11 @@
         if (!dated && (dated = splitDate(name, today))) { name = dated.name; given = dated.date; }
       }
       name = name.trim().replace(/(?<=[^\d\s])\s*[:\uff1a]$/, '');
-      if (!name || /[\d]\s*[\/.\-:]\s*$|[\/.\-:]$/.test(name) || name.length > 40 || !(qty >= 1 && qty <= 99)) { skipped.push(raw); continue; }
+      if (!name || /[\d]\s*[\/.\-:]\s*$|[\/.\-:]$/.test(name) || name.length > 40 || !(qty >= 1 && qty <= 99)) { skip(raw); continue; }
       // 同名但到期日或指定的存放位置不同,是兩批東西,分開記(併在一起會弄丟其中一個日期)
       const key = [name.replace(/\s+/g, '').toLowerCase(), given || '', forceLoc || place, made.date || '', bought.date || ''].join('|'), prev = map.get(key);
       if (prev) { prev.quantity = Math.min(99, prev.quantity + qty); continue; }
+      if (map.size >= BULK_MAX) { over.push(keep(raw, place)); continue; }
       const past = recallItem(history, name, today), hint = hints[nameKey(name)];
       const guessed = past || guessCategory(name) || (hint ? { category: hint, location: '冷藏' } : null);
       let g = guessed || { category: '其他', location: '冷藏' };
@@ -1489,11 +1497,12 @@
       const purchase = bought.date || today;
       const exp = given || estimateExpiry(name, g.category, g.location, purchase, history);
       const r = makeItem({ name, category: g.category, location: g.location, quantity: qty, purchase, mfg: made.date && !(given && made.date > given) ? made.date : null, expiry: exp, estimated: !given || guessedDates.has(`${name}|${given}`), tempC: loc && loc.tempC !== null ? loc.tempC : '' }, today);
-      if (r.item) { map.set(key, r.item); if (!guessed && !given) unknown.add(r.item.id); } else skipped.push(raw);
-      if (map.size >= 50) break;
+      if (r.item) { map.set(key, r.item); if (!guessed && !given) unknown.add(r.item.id); } else skip(raw);
     }
     // unknown:認不出類別又沒寫日期的 id,到期日只是通用估算,介面要特別提醒
-    return { items: [...map.values()], skipped, unknown, dateProblems };
+    // left:沒加入的內容,可原樣放回文字框。略過的行之間空一行,免得單獨的日期行被接到上一行
+    const left = [held.join('\n\n'), over.join('\n')].filter(Boolean).join('\n\n');
+    return { items: [...map.values()], skipped, over, left, unknown, dateProblems };
   }
 
   // ---- 一次新增的草稿:手機切去別的 App 後頁面可能整個重載,打好的清單要接得回來 ----
@@ -1506,12 +1515,18 @@
     if (age === null || age < 0 || age > DRAFT_DAYS) return null;
     const hints = {};
     if (d.hints && typeof d.hints === 'object') for (const [k, v] of Object.entries(d.hints)) if (CATEGORIES.includes(v)) hints[k] = v;
-    return { text: d.text.slice(0, 5000), day: d.day, hints };
+    return { text: d.text.slice(0, 5000), day: d.day, hints, left: d.left === true };
   }
   // 相對寫法(明天、週五)是從「今天」算的,隔天接回來時要提醒
   function draftText(draft, today) {
-    return draft.day === today ? '接回剛才還沒加入的內容。'
-      : `接回 ${shortDay(draft.day, today)} 還沒加入的內容；「明天」「週五」這類寫法會改從今天算，請看下面的預覽。`;
+    const what = draft.left ? '上次沒加入的內容' : '還沒加入的內容';
+    return draft.day === today ? `接回${draft.left ? '' : '剛才'}${what}。`
+      : `接回 ${shortDay(draft.day, today)} ${what}；「明天」「週五」這類寫法會改從今天算，請看下面的預覽。`;
+  }
+  // 超過一次上限的部分,在預覽裡講明
+  function overText(over) {
+    const n = (over || []).length;
+    return n ? `一次最多加入 ${BULK_MAX} 項，後面 ${n} 項這次不會加入；內容會留著，可以再加一次。` : '';
   }
   // 單筆表單改用「一次新增多項」時,把已填的品名、數量、自己填的到期日、位置帶成一行
   function formToBulkLine(f, today, history = []) {
@@ -1584,7 +1599,7 @@ ${lines}
     return { days, overdue, later };
   }
 
-  const api = { dateProblemText, mfgOnlyText, readDraft, draftText, formToBulkLine, appendLine, csvText, keepUntouched, estAfterTyping, photoResize, unreadDateText, scanFill, aiError, pasteToLine, weekdayName, pendingOnList, onHand, onHandText, stockedHits, stockedText, reopenItem, doneMark, finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, syncRetryDelay, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, sameContent, mergeStates, syncPlan, nextStamp, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, parseShopInput, addShopping, stepShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, discardItem, discardOne, undoDiscardOne, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanHints, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
+  const api = { overText, dateProblemText, mfgOnlyText, readDraft, draftText, formToBulkLine, appendLine, csvText, keepUntouched, estAfterTyping, photoResize, unreadDateText, scanFill, aiError, pasteToLine, weekdayName, pendingOnList, onHand, onHandText, stockedHits, stockedText, reopenItem, doneMark, finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, syncRetryDelay, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, sameContent, mergeStates, syncPlan, nextStamp, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, parseShopInput, addShopping, stepShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, discardItem, discardOne, undoDiscardOne, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanHints, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.HK = api;
 })();
