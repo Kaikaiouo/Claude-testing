@@ -1941,8 +1941,10 @@ test('parseBulk:有「到期/到」字樣的幾號認成日期;只寫號數不�
   for (const s of ['鮮奶 20號到期', '鮮奶 到20號', '鮮奶 20日到期', '鮮奶 有效期限20號', '鮮奶 到期日:20號']) assert.deepStrictEqual(one(s), ['鮮奶', '2026-12-20'], s);
   assert.deepStrictEqual(one('鮮奶 5號到期'), ['鮮奶', '2026-12-05']);
   assert.deepStrictEqual(one('鮮奶 2號到期'), ['鮮奶', '2027-01-02']);
-  for (const s of ['鮮奶 20號', '電池 5號', '鮮奶 下個月 5號到期', '鮮奶 32號到期']) assert.strictEqual(one(s)[1], null, s);
-  assert.strictEqual(one('鮮奶 31號到期', '2026-11-10')[1], null);
+  for (const s of ['鮮奶 20號', '電池 5號', '鮮奶 下個月 5號到期']) assert.strictEqual(one(s)[1], null, s);
+  // 沒有這一天的不加入(以前會把日期留在品名裡改用估算)
+  assert.strictEqual(HK.parseBulk('鮮奶 32號到期', '2026-12-06').items.length, 0);
+  assert.strictEqual(HK.parseBulk('鮮奶 31號到期', '2026-11-10').items.length, 0);
 });
 
 test('parseBulk:「昨天買」「前天買的」記成購買日', () => {
@@ -2033,4 +2035,41 @@ test('跨年、跨月:沒寫年份或只寫幾號,剛過期的日期不會被推
   assert.strictEqual(one('蛋 5號到期', '2026-12-28'), '2027-01-05');
   assert.strictEqual(one('蛋 28號到期', '2027-03-02'), '2027-02-28');
   assert.strictEqual(one('蛋 30號到期', '2027-03-02'), '2027-03-30'); // 2 月沒有 30 號
+});
+
+test('一次新增:沒寫年份的「未來」購買日不當成去年買的', () => {
+  for (const t of ['鮮奶 12/30 買', '鮮奶 12/9 買的', '鮮奶 購買 12/30']) {
+    const r = HK.parseBulk(t, '2026-12-08');
+    assert.equal(r.items.length, 0, t);
+    assert.deepEqual(r.dateProblems, [{ raw: t, why: 'buy' }]);
+    assert.deepEqual(r.skipped, [t]);
+  }
+  // 年初打年底的日期是剛買的;寫明年份的舊日期照收
+  assert.equal(HK.parseBulk('鮮奶 12/30 買', '2027-01-03').items[0].purchase, '2026-12-30');
+  assert.equal(HK.parseBulk('鮮奶 2025/12/30 買', '2026-12-08').items[0].purchase, '2025-12-30');
+  assert.equal(HK.parseBulk('白米 3/1 買', '2026-12-08').items[0].purchase, '2026-03-01');
+  // 製造日期可以是很久以前
+  assert.equal(HK.parseBulk('罐頭 製造 12/30', '2026-12-08').items[0].mfg, '2025-12-30');
+});
+
+test('一次新增:寫明到期但沒有那一天,整行不加入', () => {
+  for (const [t, today] of [['鮮奶 31號到期', '2027-04-10'], ['鮮奶31號到期', '2027-04-10'], ['鮮奶 到31號', '2027-04-10'], ['蛋 29號到期', '2027-02-27'], ['鮮奶 4/31到期', '2027-04-10'], ['鮮奶 有效期限 2/30', '2027-04-10'], ['鮮奶 20270230', '2027-04-10'], ['鮮奶 4/31到期 x2', '2027-04-10']]) {
+    const r = HK.parseBulk(t, today);
+    assert.equal(r.items.length, 0, t);
+    assert.deepEqual(r.dateProblems, [{ raw: t, why: 'day' }], t);
+  }
+  // 反例:有這一天、型號數字、下個月幾號(指哪天不在這裡猜)
+  for (const t of ['鮮奶 30號到期', '濾芯 20991350', '鮮奶 下個月 31號到期', '5號電池']) {
+    assert.equal(HK.parseBulk(t, '2027-04-10').dateProblems.length, 0, t);
+    assert.equal(HK.parseBulk(t, '2027-04-10').items.length, 1, t);
+  }
+});
+
+test('dateProblemText 與未來購買日提醒', () => {
+  assert.equal(HK.dateProblemText([]), '');
+  const text = HK.dateProblemText([{ raw: 'a', why: 'day' }, { raw: 'b', why: 'buy' }]);
+  assert.equal(text.split('\n').length, 2);
+  assert.ok(text.includes('沒有這一天，沒有加入：a'));
+  assert.deepEqual(HK.dateWarnings({ expiry: '2026-12-30', purchase: '2026-12-20' }, '2026-12-08'), ['購買日在今天之後']);
+  assert.deepEqual(HK.dateWarnings({ expiry: '2026-12-30', purchase: '2026-12-08' }, '2026-12-08'), []);
 });

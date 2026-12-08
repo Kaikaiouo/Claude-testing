@@ -815,7 +815,9 @@
     const unread = HK.unreadDateText(r.items, today()); if (unread) lines.push(unread);
     const mfgOnly = HK.mfgOnlyText(r.items); if (mfgOnly) lines.push(mfgOnly);
     const have = HK.stockedText(HK.stockedHits(r.items, state.items), today()); if (have) lines.push(have);
-    if (r.skipped.length) lines.push(`略過無法辨識的：${r.skipped.slice(0, 3).join('、')}${r.skipped.length > 3 ? ` 等 ${r.skipped.length} 行` : ''}`);
+    const wrong = HK.dateProblemText(r.dateProblems); if (wrong) lines.push(wrong);
+    const rest = r.skipped.filter(x => !r.dateProblems.some(p => p.raw === x));
+    if (rest.length) lines.push(`略過無法辨識的：${rest.slice(0, 3).join('、')}${rest.length > 3 ? ` 等 ${rest.length} 行` : ''}`);
     $('bulkPrev').textContent = lines.join('\n'); $('bulkSave').disabled = !r.items.length;
   };
   $('bulkFromForm').onclick = () => {
