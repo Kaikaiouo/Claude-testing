@@ -2178,3 +2178,20 @@ test('applyEdit:開封中改開封天數,到期日從開封日重算且不超過
   const done = Object.assign({}, opened, { done: true, doneAt: 1 });
   assert.strictEqual(edit(done, { openDays: 7 }).expiry, done.expiry);
 });
+
+test('applyEdit:開封中改類別,依新類別的開封天數重算,沒有規則或只改位置時不動', () => {
+  const base = HK.makeItem({ name: '醬料', category: '調味料', location: '冷藏', quantity: 1, expiry: '2027-06-01' }, '2026-12-08').item;
+  const opened = HK.openItem(base, '2026-12-08').item; // 90 天
+  const edit = (from, f) => HK.applyEdit(from, HK.makeItem(Object.assign({}, from, f), '2026-12-10', from.id).item);
+  const milk = edit(opened, { category: '乳製品' });
+  assert.strictEqual(milk.expiry, '2026-12-13'); // 開封日 + 5
+  assert.strictEqual(milk.expiryBeforeOpen, '2027-06-01');
+  assert.strictEqual(edit(milk, { category: '調味料' }).expiry, opened.expiry); // 改回來
+  assert.strictEqual(edit(milk, { category: '其他' }).expiry, '2026-12-13'); // 沒有規則:不延後
+  assert.strictEqual(edit(milk, { location: '常溫' }).expiry, '2026-12-13');
+  assert.strictEqual(edit(milk, { location: '冷凍' }).expiry, '2026-12-13');
+  assert.strictEqual(edit(opened, { category: '乳製品', expiry: '2026-12-31' }).expiry, '2026-12-31'); // 手改日期為準
+  const own = HK.openItem(Object.assign({}, base, { openDays: 10 }), '2026-12-08').item;
+  assert.strictEqual(edit(own, { category: '乳製品' }).expiry, own.expiry); // 自訂天數優先
+  assert.strictEqual(edit(base, { category: '乳製品' }).expiry, '2027-06-01'); // 未開封
+});

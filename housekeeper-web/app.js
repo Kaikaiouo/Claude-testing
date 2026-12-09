@@ -595,7 +595,7 @@
     const row = $('openedRow'), b = $('fOpen'), m = $('openedMsg');
     const it = editing, od = HK.okOpenDays($('fOpenDays').value), many = !!it && it.quantity > 1, n = it && HK.openedDays(it.category, it.location, od); row.hidden = !it || it.done || !(it.openedAt || n);
     if (row.hidden) return;
-    if (it.openedAt) { b.textContent = '復原開封'; m.textContent = `${HK.shortDay(it.openedAt, today())} 開封\uff0c改下面的開封天數會重算到期日`; }
+    if (it.openedAt) { b.textContent = '復原開封'; m.textContent = `${HK.shortDay(it.openedAt, today())} 開封\uff0c改類別或下面的開封天數會重算到期日`; }
     else { b.textContent = many ? '開封 1 個' : '已開封：縮短到期日'; m.textContent = `開封後約 ${n} 天內吃完${od ? '（你設定的天數）' : '（保守估計，以包裝為準）'}${many ? '，其餘的到期日不變' : ''}`; }
   }
   function syncDiscard() {
@@ -909,10 +909,10 @@
     }
     $('fSave').dataset.dupOk = '';
     const added = !editing;
-    let shifted = null; // 改了開封天數、到期日跟著重算的物品:要講一聲,表單上看到的還是舊日期
+    let shifted = null; // 改了開封天數或類別、到期日跟著重算的物品:要講一聲,表單上看到的還是舊日期
     if (editing) {
-      const days = editing.openDays || null, it = saveEdit(editing.done && $('fOutcome').value !== openedOutcome ? Object.assign(r.item, { outcome: $('fOutcome').value }) : r.item);
-      if (it.openedAt && (it.openDays || null) !== days && it.expiry !== r.item.expiry) shifted = it;
+      const before = editing.expiry, it = saveEdit(editing.done && $('fOutcome').value !== openedOutcome ? Object.assign(r.item, { outcome: $('fOutcome').value }) : r.item);
+      if (it.openedAt && it.expiry !== before && it.expiry !== r.item.expiry) shifted = it;
     }
     else { state.items.push(r.item); if (shopFrom) state.shopping = state.shopping.filter(x => x.id !== shopFrom); }
     closeForm(); commit();
