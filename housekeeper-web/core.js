@@ -168,14 +168,30 @@
     };
   }
 
+  // 從冷凍移到冷藏/常溫(解凍)後的保守天數;只列食品類別。肉類取「解凍後 1–2 天內用完」的下限
+  // (University of Illinois Extension:https://extension.illinois.edu/meat-safety/thawing),其餘是常識性保守估計
+  const THAW_DAYS = { 肉類: 1, 蔬菜: 3, 水果: 3, 乳製品: 3, 其他: 2 };
+  // 使用者在編輯表單把冷凍品改放別處、又沒自己改到期日時,到期日最晚到哪天;不適用回傳 null
+  function thawCap(old, next, today) {
+    if (!today || old.done || old.location !== '冷凍' || !['冷藏', '常溫'].includes(next.location) || next.expiry !== old.expiry) return null;
+    return THAW_DAYS[next.category] ? addDays(today, THAW_DAYS[next.category]) : null;
+  }
+
   // 編輯表單儲存:next 是 makeItem 的結果。處理狀態與建立時間沿用舊的;
   // 位置或到期日有改才放棄「復原冷凍」;開封中的物品若手動改了到期日,「復原開封」不可蓋掉新日期
   // 開封中沒改到期日、但改了「開封後幾天」或類別:從開封日重算到期日,但不超過開封前的到期日。
   // 新類別沒有開封規則(例如「其他」)就維持原日期,不把到期日往後延
-  function applyEdit(old, next) {
+  function applyEdit(old, next, today) {
     const r = Object.assign({}, old, next, { done: old.done, doneAt: old.doneAt, createdAt: old.createdAt });
     if (next.location !== old.location || next.expiry !== old.expiry) { delete r.locationBeforeFreeze; delete r.expiryBeforeFreeze; delete r.tempCBeforeFreeze; }
-    if (r.openedAt && next.expiry !== old.expiry) r.expiryBeforeOpen = next.expiry;
+    const thaw = thawCap(old, next, today);
+    if (thaw) {
+      const days = r.openedAt ? openedDays(r.category, r.location, r.openDays) : null, opened = days ? addDays(r.openedAt, days) : thaw;
+      const cap = opened < thaw ? opened : thaw;
+      if (r.openedAt && !(r.expiryBeforeOpen && r.expiryBeforeOpen < thaw)) r.expiryBeforeOpen = thaw < r.expiry ? thaw : r.expiry; // 「復原開封」不可回到冷凍的長天數
+      if (cap < r.expiry) { r.expiry = cap; r.estimated = true; }
+    }
+    else if (r.openedAt && next.expiry !== old.expiry) r.expiryBeforeOpen = next.expiry;
     else if (r.openedAt && !old.done) {
       const days = openedDays(r.category, r.location, r.openDays);
       const recount = okOpenDays(next.openDays) !== okOpenDays(old.openDays) || (!!days && next.category !== old.category && days !== openedDays(old.category, r.location, r.openDays));

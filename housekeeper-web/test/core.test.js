@@ -2195,3 +2195,31 @@ test('applyEdit:開封中改類別,依新類別的開封天數重算,沒有規�
   assert.strictEqual(edit(own, { category: '乳製品' }).expiry, own.expiry); // 自訂天數優先
   assert.strictEqual(edit(base, { category: '乳製品' }).expiry, '2027-06-01'); // 未開封
 });
+
+test('applyEdit:冷凍品改放冷藏/常溫,到期日提前到解凍估算;自己改日期、非食品、沒移出冷凍則不動', () => {
+  const today = '2026-12-09';
+  const meat = HK.makeItem({ name: '雞胸肉', category: '肉類', location: '冷藏', quantity: 2, expiry: '2026-12-11' }, today).item;
+  const frozen = HK.freezeItem(meat, today).item;
+  const edit = (old, patch) => HK.applyEdit(old, HK.makeItem(Object.assign({}, old, patch), today, old.id).item, today);
+  const out = edit(frozen, { location: '冷藏', tempC: null });
+  assert.strictEqual(out.expiry, '2026-12-10');
+  assert.strictEqual(out.estimated, true);
+  assert.strictEqual(out.locationBeforeFreeze, undefined);
+  assert.strictEqual(edit(frozen, { location: '冷藏', expiry: '2026-12-20' }).expiry, '2026-12-20');
+  assert.strictEqual(edit(frozen, { notes: '一半' }).expiry, frozen.expiry);
+  assert.strictEqual(edit(Object.assign({}, frozen, { category: '藥品' }), { location: '冷藏' }).expiry, frozen.expiry);
+  // 本來就更早到期的不往後延
+  assert.strictEqual(edit(Object.assign({}, frozen, { expiry: '2026-12-01' }), { location: '冷藏' }).expiry, '2026-12-01');
+  // 買來就冷凍的包裝品
+  const dumpling = HK.makeItem({ name: '水餃', category: '其他', location: '冷凍', quantity: 1, expiry: '2027-03-01' }, today).item;
+  assert.strictEqual(edit(dumpling, { location: '常溫' }).expiry, '2026-12-11');
+});
+
+test('applyEdit:冷凍中開封的移出冷凍,復原開封不回到冷凍的長天數', () => {
+  const today = '2026-12-09';
+  const item = HK.makeItem({ name: '鮮奶', category: '乳製品', location: '冷凍', quantity: 1, expiry: '2027-01-08', openDays: 7 }, today).item;
+  const opened = HK.openItem(item, '2026-12-05').item;
+  const out = HK.applyEdit(opened, HK.makeItem(Object.assign({}, opened, { location: '冷藏' }), today, opened.id).item, today);
+  assert.strictEqual(out.expiry, '2026-12-12');
+  assert.strictEqual(HK.unopenItem(out).expiry, '2026-12-12');
+});

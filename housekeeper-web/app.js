@@ -889,7 +889,7 @@
   // 把表單內容存進正在編輯的物品(就地更新,讓「復原」鈕仍指向同一物件)
   function saveEdit(next) {
     if (!state.items.includes(editing)) state.items.push(editing); // 編輯途中在別台裝置被刪掉:以這次儲存為準
-    const m = HK.applyEdit(editing, HK.keepUntouched(openedItem, next, editing)); for (const k of Object.keys(editing)) delete editing[k]; Object.assign(editing, m);
+    const m = HK.applyEdit(editing, HK.keepUntouched(openedItem, next, editing), today()); for (const k of Object.keys(editing)) delete editing[k]; Object.assign(editing, m);
     return editing;
   }
   function applyForm() {
@@ -909,14 +909,25 @@
     }
     $('fSave').dataset.dupOk = '';
     const added = !editing;
+    let thawed = null; // 移出冷凍而提前到期日的物品:同樣要講一聲,放錯位置只是改正的人可以改回
     let shifted = null; // 改了開封天數或類別、到期日跟著重算的物品:要講一聲,表單上看到的還是舊日期
     if (editing) {
-      const before = editing.expiry, it = saveEdit(editing.done && $('fOutcome').value !== openedOutcome ? Object.assign(r.item, { outcome: $('fOutcome').value }) : r.item);
-      if (it.openedAt && it.expiry !== before && it.expiry !== r.item.expiry) shifted = it;
+      const before = editing.expiry, was = { location: editing.location, estimated: editing.estimated, expiryBeforeOpen: editing.expiryBeforeOpen }, it = saveEdit(editing.done && $('fOutcome').value !== openedOutcome ? Object.assign(r.item, { outcome: $('fOutcome').value }) : r.item);
+      if (was.location === '冷凍' && it.location !== '冷凍' && it.expiry < before && r.item.expiry === before) thawed = { it, before, was, to: it.expiry };
+      else if (it.openedAt && it.expiry !== before && it.expiry !== r.item.expiry) shifted = it;
     }
     else { state.items.push(r.item); if (shopFrom) state.shopping = state.shopping.filter(x => x.id !== shopFrom); }
     closeForm(); commit();
     if (added) noteHidden(r.item);
+    if (thawed) {
+      const { it, before, was, to } = thawed;
+      snack(`「${it.name}」移出冷凍\uff0c到期日改為 ${HK.shortDay(to, today())}（解凍估算）`, '維持原日期', () => {
+        if (it.expiry !== to) return; // 之後又改過就不蓋
+        Object.assign(it, { expiry: before, estimated: was.estimated });
+        if (it.openedAt) it.expiryBeforeOpen = was.expiryBeforeOpen;
+        commit(); return `row:${it.id}:info`;
+      }, UNDO_MS);
+    }
     if (shifted) snack(`「${shifted.name}」依開封天數\uff0c到期日改為 ${HK.shortDay(shifted.expiry, today())}`);
   };
   // 剛新增的物品被目前的搜尋或篩選擋住時,清單看起來像沒存到:講一聲並提供「顯示」
