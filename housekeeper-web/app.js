@@ -646,7 +646,7 @@
     row.hidden = !r; if (!r) return;
     const thaw = r.undo ? HK.thawItem(it, today()) : null;
     $('fFreeze').textContent = thaw ? '解凍' : r.undo ? '復原冷凍' : '移到冷凍保存';
-    $('freezeMsg').textContent = thaw ? `放回${thaw.item.location}\uff0c到期日估為 ${HK.shortDay(thaw.item.expiry, today())}` : r.undo ? `原本放${it.locationBeforeFreeze}` : `冷凍約可放 ${r.days} 天（保守估計，以食材狀態為準）`;
+    $('freezeMsg').textContent = thaw ? `放回${thaw.item.location}\uff0c到期日估為 ${HK.shortDay(thaw.item.expiry, today())}` : r.undo ? `原本放${it.locationBeforeFreeze}` : `冷凍約可放 ${r.days} 天（保守估計，以食材狀態為準）` + (it.thawedAt ? `\u3002${HK.shortDay(it.thawedAt, today())} 解凍過\uff1a冷藏解凍的才適合再冷凍\uff0c口感會變差` : '');
   }
   // 還原/復原類的結果會「少掉」欄位(例如 locationBeforeFreeze),只用 Object.assign 蓋不掉,要整個換掉
   const replaceItem = (it, next) => { const copy = Object.assign({}, next); for (const k of Object.keys(it)) delete it[k]; Object.assign(it, copy); };
@@ -666,7 +666,7 @@
     const to = it.expiry, at = it.location;
     snack(`「${it.name}」解凍\uff0c到期日改為 ${HK.shortDay(to, today())}（估算）`, '用冷凍前日期', () => {
       if (it.expiry !== to || it.location !== at) return; // 之後又改過就不蓋
-      Object.assign(it, { expiry: back.expiry, estimated: back.estimated });
+      Object.assign(it, { expiry: back.expiry, estimated: back.estimated }); delete it.thawedAt; // 只是放錯位置,不算解凍
       if (it.openedAt) it.expiryBeforeOpen = back.expiryBeforeOpen;
       commit(); return `row:${it.id}:info`;
     }, UNDO_MS);
@@ -926,7 +926,7 @@
     let thawed = null; // 移出冷凍而提前到期日的物品:同樣要講一聲,放錯位置只是改正的人可以改回
     let shifted = null; // 改了開封天數或類別、到期日跟著重算的物品:要講一聲,表單上看到的還是舊日期
     if (editing) {
-      const before = editing.expiry, was = { location: editing.location, estimated: editing.estimated, expiryBeforeOpen: editing.expiryBeforeOpen }, it = saveEdit(editing.done && $('fOutcome').value !== openedOutcome ? Object.assign(r.item, { outcome: $('fOutcome').value }) : r.item);
+      const before = editing.expiry, was = { location: editing.location, thawedAt: editing.thawedAt, estimated: editing.estimated, expiryBeforeOpen: editing.expiryBeforeOpen }, it = saveEdit(editing.done && $('fOutcome').value !== openedOutcome ? Object.assign(r.item, { outcome: $('fOutcome').value }) : r.item);
       if (was.location === '冷凍' && it.location !== '冷凍' && it.expiry < before && r.item.expiry === before) thawed = { it, before, was, to: it.expiry };
       else if (it.openedAt && it.expiry !== before && it.expiry !== r.item.expiry) shifted = it;
     }
@@ -938,6 +938,7 @@
       snack(`「${it.name}」移出冷凍\uff0c到期日改為 ${HK.shortDay(to, today())}（解凍估算）`, '維持原日期', () => {
         if (it.expiry !== to) return; // 之後又改過就不蓋
         Object.assign(it, { expiry: before, estimated: was.estimated });
+        if (was.thawedAt) it.thawedAt = was.thawedAt; else delete it.thawedAt;
         if (it.openedAt) it.expiryBeforeOpen = was.expiryBeforeOpen;
         commit(); return `row:${it.id}:info`;
       }, UNDO_MS);

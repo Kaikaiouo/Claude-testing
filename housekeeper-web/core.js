@@ -132,7 +132,8 @@
   // 一鍵冷凍:未過期、距今 within 天內到期且可冷凍的物品。回傳 { items, changed(原始快照) }
   function freezeSoon(items, today, within = 2) {
     const changed = [], out = items.map(i => {
-      if (i.done || daysLeft(i.expiry, today) > within) return i;
+      // 解凍過的不用一鍵冷凍:剛按完「解凍」橫幅又建議凍回去很怪,再冷凍也會掉品質(仍可在表單裡手動冷凍)
+      if (i.done || i.thawedAt || daysLeft(i.expiry, today) > within) return i;
       const r = freezeItem(i, today); if (!r) return i;
       changed.push(i); return r.item;
     });
@@ -176,6 +177,8 @@
         location: LOCATIONS.some(l => l.name === f.location) ? f.location : '冷藏', quantity: qty,
         mfg: f.mfg || null, expiry: f.expiry, estimated: !!f.estimated, purchase, tempC: temp,
         notes: String(f.notes || '').slice(0, 300), openDays: okOpenDays(f.openDays), openedAt: parseDay(f.openedAt) !== null ? f.openedAt : null, expiryBeforeOpen: parseDay(f.expiryBeforeOpen) !== null ? f.expiryBeforeOpen : null, done: false, doneAt: null, createdAt: Date.now(),
+        // 表單沒有這一欄:沒帶就不放這個鍵,applyEdit 才會沿用舊值
+        ...(parseDay(f.thawedAt) !== null ? { thawedAt: f.thawedAt } : {}),
       },
     };
   }
@@ -198,7 +201,9 @@
     if (next.location !== old.location || next.expiry !== old.expiry) { delete r.locationBeforeFreeze; delete r.expiryBeforeFreeze; delete r.tempCBeforeFreeze; }
     const thaw = thawCap(old, next, today);
     if (thaw) {
-      const days = r.openedAt ? openedDays(r.category, r.location, r.openDays) : null, opened = days ? addDays(r.openedAt, days) : thaw;
+      r.thawedAt = today;
+      // 冷凍期間開封的:凍著的時候開封天數不走,從解凍當天起算(從開封日算會一解凍就顯示過期)
+      const days = r.openedAt ? openedDays(r.category, r.location, r.openDays) : null, opened = days ? addDays(today, days) : thaw;
       const cap = opened < thaw ? opened : thaw;
       if (r.openedAt && !(r.expiryBeforeOpen && r.expiryBeforeOpen < thaw)) r.expiryBeforeOpen = thaw < r.expiry ? thaw : r.expiry; // 「復原開封」不可回到冷凍的長天數
       if (cap < r.expiry) { r.expiry = cap; r.estimated = true; }
@@ -621,10 +626,10 @@
   // ---- CSV 匯出(Excel/Google 試算表可開;加 BOM 避免中文亂碼;開頭為 = + - @ 的欄位加單引號防公式注入)----
   function toCSV(items, today) {
     const q = v => { let s = v == null ? '' : String(v); if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
-    const rows = [['名稱', '類別', '位置', '數量', '購買日', '到期日', '剩餘天數', '狀態', '到期日為估算', '已處理', '處理結果', '處理日', '備註', '製造日期', '存放溫度', '開封後天數', '開封日', '開封前到期日', '冷凍前位置', '冷凍前到期日', '冷凍前溫度', '開封拆出']];
+    const rows = [['名稱', '類別', '位置', '數量', '購買日', '到期日', '剩餘天數', '狀態', '到期日為估算', '已處理', '處理結果', '處理日', '備註', '製造日期', '存放溫度', '開封後天數', '開封日', '開封前到期日', '冷凍前位置', '冷凍前到期日', '冷凍前溫度', '開封拆出', '解凍日']];
     for (const i of items) {
       const d = daysLeft(i.expiry, today);
-      rows.push([i.name, i.category, i.location, i.quantity, i.purchase || '', i.expiry || '', d === null ? '' : d, i.done ? '已處理' : (STATUS_TAG[status(d)] || ''), i.estimated ? '是' : '', i.done ? '是' : '', i.done ? (i.outcome === 'wasted' ? '浪費' : '用完') : '', i.done && Number.isFinite(i.doneAt) ? todayStr(new Date(i.doneAt)) : '', i.notes || '', i.mfg || '', Number.isFinite(i.tempC) ? i.tempC : '', i.openDays || '', i.openedAt || '', i.openedAt ? i.expiryBeforeOpen || '' : '', i.locationBeforeFreeze || '', i.locationBeforeFreeze ? i.expiryBeforeFreeze || '' : '', i.locationBeforeFreeze && Number.isFinite(i.tempCBeforeFreeze) ? i.tempCBeforeFreeze : '', i.splitFrom ? '是' : '']);
+      rows.push([i.name, i.category, i.location, i.quantity, i.purchase || '', i.expiry || '', d === null ? '' : d, i.done ? '已處理' : (STATUS_TAG[status(d)] || ''), i.estimated ? '是' : '', i.done ? '是' : '', i.done ? (i.outcome === 'wasted' ? '浪費' : '用完') : '', i.done && Number.isFinite(i.doneAt) ? todayStr(new Date(i.doneAt)) : '', i.notes || '', i.mfg || '', Number.isFinite(i.tempC) ? i.tempC : '', i.openDays || '', i.openedAt || '', i.openedAt ? i.expiryBeforeOpen || '' : '', i.locationBeforeFreeze || '', i.locationBeforeFreeze ? i.expiryBeforeFreeze || '' : '', i.locationBeforeFreeze && Number.isFinite(i.tempCBeforeFreeze) ? i.tempCBeforeFreeze : '', i.splitFrom ? '是' : '', i.thawedAt || '']);
     }
     return '\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n') + '\r\n';
   }
@@ -701,7 +706,7 @@
       const qty = csvQuantity(get(r, '數量')), bought = day('購買日'), badBought = !bought && !!get(r, '購買日');
       const res = makeItem({ name: get(r, '名稱'), category: get(r, '類別'), location: get(r, '位置'), quantity: qty.value, purchase: bought || today, expiry, estimated: get(r, '到期日為估算') === '是', notes: get(r, '備註'),
         mfg: made && !(parseDay(made) > parseDay(expiry)) ? made : null, tempC: temp !== '' && Number(temp) >= -50 && Number(temp) <= 60 ? temp : null,
-        openDays: get(r, '開封後天數'), openedAt, expiryBeforeOpen: openedAt && day('開封前到期日') }, today);
+        openDays: get(r, '開封後天數'), openedAt, expiryBeforeOpen: openedAt && day('開封前到期日'), thawedAt: day('解凍日') }, today);
       if (!res.item) { skipped++; continue; }
       // 「復原冷凍」要的資料:只有還在冷凍、原位置與原到期日都讀得懂才帶回(試算表裡改過位置就不算)
       const was = get(r, '冷凍前位置'), wasExpiry = day('冷凍前到期日'), wasTemp = halfWidth(get(r, '冷凍前溫度'));

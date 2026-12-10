@@ -423,7 +423,7 @@ test('toCSV:BOM、跳脫逗號與引號、公式注入防護、狀態與處理�
   assert.ok(lines[1].startsWith('"牛奶, ""特濃""",乳製品,冷藏,1,'));
   assert.ok(lines[1].includes(',-1,已過期,'));
   assert.ok(lines[2].startsWith("'=CMD(),"));
-  assert.ok(lines[3].endsWith(',是,浪費,,,,,,,,,,,')); // 「處理日」「備註」與其後的選填欄,沒有資料時留空
+  assert.ok(lines[3].endsWith(',是,浪費,,,,,,,,,,,,')); // 「處理日」「備註」與其後的選填欄,沒有資料時留空
 });
 
 test('dateWarnings:早於購買日、過期一年多、5 年後會提醒;正常日期無提醒', () => {
@@ -2249,4 +2249,26 @@ test('thawItem:冷凍期間開封的,到期日不晚於開封期限', () => {
   assert.strictEqual(t.item.expiry, '2026-09-21');
   assert.strictEqual(t.item.openedAt, '2026-09-20');
   assert.ok(HK.unopenItem(t.item).expiry <= '2026-09-23'); // 復原開封不回到冷凍的長天數
+});
+
+test('解凍過的不進一鍵冷凍,手動仍可冷凍,CSV 與備份往返保留解凍日', () => {
+  const frozen = { id: 'a', name: '雞胸肉', category: '肉類', location: '冷凍', quantity: 1, expiry: '2027-01-10', done: false, locationBeforeFreeze: '冷藏', expiryBeforeFreeze: '2026-10-01' };
+  const it = HK.thawItem(frozen, '2026-12-10').item;
+  assert.strictEqual(it.thawedAt, '2026-12-10');
+  assert.strictEqual(HK.freezeSoon([it], '2026-12-10').changed.length, 0);
+  assert.ok(HK.freezeItem(it, '2026-12-10'));
+  const csv = HK.parseCSV(HK.toCSV([it], '2026-12-10'), '2026-12-10');
+  assert.strictEqual(csv.items[0].thawedAt, '2026-12-10');
+  const json = HK.parseBackup(HK.exportBackup({ items: [it], settings: {} }), '2026-12-10');
+  assert.strictEqual(json.items[0].thawedAt, '2026-12-10');
+  const plain = HK.makeItem({ name: '豆腐', quantity: 1, expiry: '2026-12-20' }, '2026-12-10').item;
+  assert.ok(!('thawedAt' in plain)); // 表單儲存不可把舊的解凍日蓋掉
+  assert.strictEqual(HK.applyEdit(it, plain, '2026-12-11').thawedAt, '2026-12-10');
+});
+
+test('冷凍期間開封很久的,解凍後不會立刻過期', () => {
+  const opened = { id: 'm', name: '鮮奶', category: '乳製品', location: '冷凍', quantity: 1, openDays: 5, openedAt: '2026-11-01', expiryBeforeOpen: '2027-01-10', expiry: '2027-01-10', done: false, locationBeforeFreeze: '冷藏', expiryBeforeFreeze: '2026-10-01' };
+  const r = HK.thawItem(opened, '2026-12-10');
+  assert.strictEqual(r.item.expiry, '2026-12-13');
+  assert.strictEqual(r.item.openedAt, '2026-11-01');
 });
