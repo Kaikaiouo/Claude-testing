@@ -2223,3 +2223,30 @@ test('applyEdit:冷凍中開封的移出冷凍,復原開封不回到冷凍的長
   assert.strictEqual(out.expiry, '2026-12-12');
   assert.strictEqual(HK.unopenItem(out).expiry, '2026-12-12');
 });
+
+test('thawItem:冷凍前日期已過就用解凍估算,還沒過的照原樣復原', () => {
+  const base = HK.makeItem({ name: '雞胸肉', category: '肉類', location: '冷藏', quantity: 1, expiry: '2026-09-03', tempC: 4 }, '2026-09-01').item;
+  const frozen = HK.freezeItem(base, '2026-09-01').item;
+  assert.strictEqual(HK.thawItem(frozen, '2026-09-02'), null);
+  assert.strictEqual(HK.thawItem(frozen, '2026-09-03'), null); // 到期當天仍算可復原
+  const t = HK.thawItem(frozen, '2026-10-10');
+  assert.strictEqual(t.item.expiry, '2026-10-11');
+  assert.strictEqual(t.item.location, '冷藏');
+  assert.strictEqual(t.item.tempC, 4);
+  assert.strictEqual(t.item.estimated, true);
+  assert.ok(!('locationBeforeFreeze' in t.item) && !('expiryBeforeFreeze' in t.item) && !('tempCBeforeFreeze' in t.item));
+  assert.strictEqual(frozen.location, '冷凍'); // 不改到原物件
+  // 冷凍期限也過了:不往後延
+  assert.strictEqual(HK.thawItem(frozen, '2027-03-01').item.expiry, frozen.expiry);
+  assert.strictEqual(HK.thawItem(base, '2026-10-10'), null);
+  assert.strictEqual(HK.thawItem(Object.assign({}, frozen, { done: true }), '2026-10-10'), null);
+});
+
+test('thawItem:冷凍期間開封的,到期日不晚於開封期限', () => {
+  const base = HK.makeItem({ name: '鮮奶', category: '乳製品', location: '冷藏', quantity: 1, expiry: '2026-09-05', openDays: 1 }, '2026-09-01').item;
+  const opened = HK.openItem(HK.freezeItem(base, '2026-09-01').item, '2026-09-20').item;
+  const t = HK.thawItem(opened, '2026-09-20');
+  assert.strictEqual(t.item.expiry, '2026-09-21');
+  assert.strictEqual(t.item.openedAt, '2026-09-20');
+  assert.ok(HK.unopenItem(t.item).expiry <= '2026-09-23'); // 復原開封不回到冷凍的長天數
+});

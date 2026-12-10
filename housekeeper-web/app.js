@@ -644,19 +644,33 @@
   function syncFreeze() {
     const row = $('freezeRow'), it = editing, r = it && !it.done ? (it.locationBeforeFreeze ? { undo: true } : HK.freezeItem(it, today())) : null;
     row.hidden = !r; if (!r) return;
-    $('fFreeze').textContent = r.undo ? '復原冷凍' : '移到冷凍保存';
-    $('freezeMsg').textContent = r.undo ? `原本放${it.locationBeforeFreeze}` : `冷凍約可放 ${r.days} 天（保守估計，以食材狀態為準）`;
+    const thaw = r.undo ? HK.thawItem(it, today()) : null;
+    $('fFreeze').textContent = thaw ? '解凍' : r.undo ? '復原冷凍' : '移到冷凍保存';
+    $('freezeMsg').textContent = thaw ? `放回${thaw.item.location}\uff0c到期日估為 ${HK.shortDay(thaw.item.expiry, today())}` : r.undo ? `原本放${it.locationBeforeFreeze}` : `冷凍約可放 ${r.days} 天（保守估計，以食材狀態為準）`;
   }
   // 還原/復原類的結果會「少掉」欄位(例如 locationBeforeFreeze),只用 Object.assign 蓋不掉,要整個換掉
   const replaceItem = (it, next) => { const copy = Object.assign({}, next); for (const k of Object.keys(it)) delete it[k]; Object.assign(it, copy); };
   $('fFreeze').onclick = () => {
     const undo = !!(editing && editing.locationBeforeFreeze), it = applyForm(); if (!it) return; // 先存下表單裡改過的內容
     closeForm();
-    if (undo) { replaceItem(it, HK.unfreezeItem(it)); commit(); return; }
+    if (undo) { thawOrUndo(it); return; }
     const r = HK.freezeItem(it, today()); if (!r) { commit(); snack(`已儲存「${it.name}」`); return; }
     replaceItem(it, r.item); commit();
     snack(`「${it.name}」移到冷凍，到期日改為 ${HK.shortDay(it.expiry, today())}（估算）`, '復原', () => { replaceItem(it, HK.unfreezeItem(it)); commit(); });
   };
+  // 解凍(冷凍前日期已過)用解凍估算,放錯位置只是改正的人可以改回冷凍前日期;其餘照原樣復原
+  function thawOrUndo(it) {
+    const t = HK.thawItem(it, today()), back = HK.unfreezeItem(it);
+    replaceItem(it, t ? t.item : back); commit();
+    if (!t) return;
+    const to = it.expiry, at = it.location;
+    snack(`「${it.name}」解凍\uff0c到期日改為 ${HK.shortDay(to, today())}（估算）`, '用冷凍前日期', () => {
+      if (it.expiry !== to || it.location !== at) return; // 之後又改過就不蓋
+      Object.assign(it, { expiry: back.expiry, estimated: back.estimated });
+      if (it.openedAt) it.expiryBeforeOpen = back.expiryBeforeOpen;
+      commit(); return `row:${it.id}:info`;
+    }, UNDO_MS);
+  }
   $('fOpenDays').oninput = syncOpened;
   $('fOpen').onclick = () => {
     const undo = !!(editing && editing.openedAt), it = applyForm(); if (!it) return;
