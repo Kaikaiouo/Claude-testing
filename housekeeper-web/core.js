@@ -513,7 +513,7 @@
     });
   }
   // full:保留到期日與位置(一次新增用);否則只留品名與數量(購物清單用)
-  const sharedRow = (line, full) => line.replace(SHARED_ROW, (_, name, qty, loc, date) => `${name}${qty ? ' x' + qty : ''}${full ? ` ${date} @${loc}` : ''}`);
+  const sharedRow = (line, full) => line.replace(SHARED_ROW, (_, name, qty, loc, date, est) => `${name}${qty ? ' x' + qty : ''}${full ? ` ${date}${est ? ' \u4f30\u7b97' : ''} @${loc}` : ''}`);
   function listLines(text, full = false) {
     const lines = String(text || '').split(/\r\n|\r|\n/);
     // 類別行只在看得出是分享出去的清單時才略過,手打的「飲料」仍算一項
@@ -1477,8 +1477,6 @@
   const BULK_MAX = 50; // 一次新增的上限
   function parseBulk(text, today, history = [], hints = {}) {
     const unknown = new Set();
-    // 分享來的清單裡原本標「估算」的日期,貼回後仍標估算
-    const guessedDates = new Set(String(text || '').split(/[\r\n]+/).map(l => SHARED_ROW.exec(halfWidth(l))).filter(m => m && m[5]).map(m => `${m[1].trim()}|${m[4]}`));
     const map = new Map(), skipped = [], parts = [], dateProblems = [];
     // 沒加入的內容要能留給使用者改:held 是略過的、over 是超過一次上限的,都帶著段落的位置
     const held = [], over = [];
@@ -1502,6 +1500,9 @@
       // 沒打 @ 但單獨隔開寫了位置(「豆腐 12/3 冷凍」):當作指定位置,否則日期會跟著黏在品名裡
       const word = !lm && name.match(new RegExp(`\\s+(${LOC_WORD})(?=\\s|$)`));
       if (word) { forceLoc = locName(word[1]); name = (name.slice(0, word.index) + name.slice(word.index + word[0].length)).trim(); }
+      // 分享來的清單裡標「估算」的日期,貼回後仍標估算(寫在行裡,沒加入而留下的行也不會弄丟)
+      const est = /\s\u4f30\u7b97(?=\s|$)/.test(name);
+      if (est) name = name.replace(/\s\u4f30\u7b97(?=\s|$)/, '').trim();
       const made = takePast(name, MFG_DATE, today);
       let bought = takePast(made.line, BUY_DATE, today);
       if (!bought.date) bought = takeAgo(bought.line, today);
@@ -1534,7 +1535,7 @@
       if (!name || /[\d]\s*[\/.\-:]\s*$|[\/.\-:]$/.test(name) || name.length > 40 || !(qty >= 1 && qty <= 99)) { skip(raw); continue; }
       // 同名但到期日或指定的存放位置不同,是兩批東西,分開記(併在一起會弄丟其中一個日期)
       const key = [name.replace(/\s+/g, '').toLowerCase(), given || '', forceLoc || place, made.date || '', bought.date || ''].join('|'), prev = map.get(key);
-      if (prev) { prev.quantity = Math.min(99, prev.quantity + qty); continue; }
+      if (prev) { prev.quantity = Math.min(99, prev.quantity + qty); if (est) prev.estimated = true; continue; }
       if (map.size >= BULK_MAX) { over.push(keep(raw, place)); continue; }
       const past = recallItem(history, name, today), hint = hints[nameKey(name)];
       const guessed = past || guessCategory(name) || (hint ? { category: hint, location: '冷藏' } : null);
@@ -1545,7 +1546,7 @@
       const loc = LOCATIONS.find(l => l.name === g.location);
       const purchase = bought.date || today;
       const exp = given || estimateExpiry(name, g.category, g.location, purchase, history);
-      const r = makeItem({ name, category: g.category, location: g.location, quantity: qty, purchase, mfg: made.date && !(given && made.date > given) ? made.date : null, expiry: exp, estimated: !given || guessedDates.has(`${name}|${given}`), tempC: loc && loc.tempC !== null ? loc.tempC : '' }, today);
+      const r = makeItem({ name, category: g.category, location: g.location, quantity: qty, purchase, mfg: made.date && !(given && made.date > given) ? made.date : null, expiry: exp, estimated: !given || est, tempC: loc && loc.tempC !== null ? loc.tempC : '' }, today);
       if (r.item) { map.set(key, r.item); if (!guessed && !given) unknown.add(r.item.id); } else skip(raw);
     }
     // unknown:認不出類別又沒寫日期的 id,到期日只是通用估算,介面要特別提醒

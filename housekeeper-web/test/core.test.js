@@ -2272,3 +2272,19 @@ test('冷凍期間開封很久的,解凍後不會立刻過期', () => {
   assert.strictEqual(r.item.expiry, '2026-12-13');
   assert.strictEqual(r.item.openedAt, '2026-11-01');
 });
+
+test('一次新增:超過上限而留下的分享清單行,再貼一次仍保留估算標記', () => {
+  const today = '2026-12-10';
+  const rows = Array.from({ length: 52 }, (_, n) => `\u30fb 品項${String.fromCharCode(0x7532 + n)}\uff08冷藏\uff0c2026-12-20 估算\uff0c10 天後到期\uff09`);
+  const first = HK.parseBulk(rows.join('\n'), today);
+  assert.strictEqual(first.over.length, 2);
+  assert.ok(first.items.every(i => i.estimated));
+  const second = HK.parseBulk(first.left, today);
+  assert.strictEqual(second.items.length, 2);
+  for (const i of second.items) {
+    assert.strictEqual(i.expiry, '2026-12-20');
+    assert.strictEqual(i.location, '冷藏');
+    assert.strictEqual(i.estimated, true);
+    assert.ok(!i.name.includes('估算'), i.name);
+  }
+});
