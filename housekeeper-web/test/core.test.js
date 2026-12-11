@@ -462,6 +462,24 @@ test('backupDue:物品太少不提醒;超過 30 天才提醒;以備份日優先�
   assert.equal(HK.backupDue(null, null, 9, T), false);
 });
 
+test('backupDue:備份過的人按「稍後再說」也要延後', () => {
+  // 上次備份很久以前,今天按了稍後(起算日改成今天):30 天內不再提醒
+  assert.equal(HK.backupDue('2026-01-01', '2026-03-01', 5, '2026-03-01'), false);
+  assert.equal(HK.backupDue('2026-01-01', '2026-03-01', 5, HK.addDays('2026-03-01', 29)), false);
+  assert.equal(HK.backupDue('2026-01-01', '2026-03-01', 5, HK.addDays('2026-03-01', 30)), true);
+  assert.equal(HK.backupDue('壞掉的值', '2026-03-01', 5, HK.addDays('2026-03-01', 30)), true);
+  assert.equal(HK.backupDue('2026-03-01', null, 5, HK.addDays('2026-03-01', 30)), true);
+});
+
+test('parseCSV:後面的列算比較新(名稱記憶與「最近新增」順序固定)', () => {
+  const csv = '名稱,位置,購買日,到期日\n鮮奶,冷藏,2026-01-01,2026-01-08\n鮮奶,冷藏,2026-02-01,2026-02-15';
+  const real = Date.now; Date.now = () => 1700000000000; // 同一毫秒內讀完
+  let r; try { r = HK.parseCSV(csv, '2026-03-01'); } finally { Date.now = real; }
+  assert.ok(r.items[1].createdAt > r.items[0].createdAt);
+  assert.ok(r.items[1].createdAt <= 1700000000000);
+  assert.equal(HK.recallItem(r.items, '鮮奶', '2026-03-01').shelfDays, 14);
+});
+
 test('frequentNames 依次數排序、需出現至少 2 次、忽略空白大小寫', () => {
   const mk = (name, createdAt) => ({ name, createdAt });
   const items = [mk('鮮奶', 1), mk('雞蛋', 2), mk('鮮 奶', 5), mk('雞蛋', 6), mk('鮮奶', 7), mk('優格', 9), mk('', 3)];

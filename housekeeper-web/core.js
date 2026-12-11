@@ -701,7 +701,8 @@
     const keyOf = i => [i.name, i.location, i.expiry].join('|'), pendingLeft = new Map(), doneLeft = new Map();
     for (const i of existing) { const m = i.done ? doneLeft : pendingLeft; m.set(keyOf(i), (m.get(keyOf(i)) || 0) + 1); }
     const items = [], adjusted = []; let skipped = 0, duplicates = 0;
-    for (const r of rows.slice(1, CSV_ROWS + 1)) {
+    const now = Date.now(), body = rows.slice(1, CSV_ROWS + 1);
+    for (const [n, r] of body.entries()) {
       const done = get(r, '已處理') === '是';
       // 選填欄位打錯(日期認不得、製造日晚於到期日、溫度超出範圍)只丟掉那一格,不要整列略過
       const expiry = looseDate(get(r, '到期日')), day = n => { const v = looseDate(get(r, n)); return parseDay(v) === null ? null : v; };
@@ -725,6 +726,7 @@
         const day = looseDate(get(r, '處理日')), t = parseDay(day);
         res.item.done = true; res.item.doneAt = t === null ? null : new Date(day + 'T12:00:00').getTime(); res.item.outcome = get(r, '處理結果') === '浪費' ? 'wasted' : 'used';
       }
+      res.item.createdAt = now - body.length + 1 + n; // CSV 不帶建立時間:照檔案順序,後面的列較新
       items.push(res.item);
       if (qty.adjusted || badBought) adjusted.push(res.item.name);
     }
@@ -979,8 +981,9 @@
   // 備份提醒:至少 5 項物品,且距上次備份(沒備份過則距首次使用/上次按「稍後」)超過 days 天
   function backupDue(lastBackup, since, count, today, days = 30) {
     if (count < 5) return false;
-    const ref = parseDay(lastBackup) ? lastBackup : since;
-    if (!parseDay(ref)) return false;
+    // 取兩者較晚的:備份過的人按「稍後再說」(只改起算日)也要延後
+    const ref = [lastBackup, since].filter(d => parseDay(d) !== null).sort().pop();
+    if (!ref) return false;
     return daysLeft(ref, today) <= -days;
   }
   function removeItem(items, id) { return items.filter(i => i.id !== id); }
