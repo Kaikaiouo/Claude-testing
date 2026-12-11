@@ -565,7 +565,7 @@
     $('fCat').value = r.category; $('fLoc').value = r.location; $('fTemp').value = r.tempC; $('fCat').onchange(); autoPlaced = true;
     if (r.openDays && !$('fOpenDays').value) $('fOpenDays').value = autoOpen = String(r.openDays);
     const m = $('recallMsg');
-    if (r.expiry && !$('fExpiry').value) { $('fExpiry').value = autoExp = r.expiry; $('fEst').checked = true; m.textContent = `已依上次帶入（保存約 ${r.shelfDays} 天，標為估算），請對照包裝確認`; }
+    if (r.expiry && !$('fExpiry').value) { $('fExpiry').value = autoExp = r.expiry; $('fEst').checked = true; m.textContent = r.generic ? `上次那份解凍過\uff0c保存天數改用一般估算（約 ${r.shelfDays} 天），請對照包裝確認` : `已依上次帶入（保存約 ${r.shelfDays} 天，標為估算），請對照包裝確認`; }
     else m.textContent = '已依上次帶入類別與位置';
     m.hidden = false; syncOpened();
   }

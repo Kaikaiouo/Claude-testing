@@ -2288,3 +2288,31 @@ test('一次新增:超過上限而留下的分享清單行,再貼一次仍保留
     assert.ok(!i.name.includes('估算'), i.name);
   }
 });
+
+test('名稱記憶:解凍過的紀錄不把冷凍期間算進保存天數', () => {
+  const base = HK.makeItem({ name: '雞胸肉', category: '肉類', location: '冷藏', quantity: 1, expiry: '2026-10-04' }, '2026-10-01').item;
+  const thawed = HK.thawItem(HK.freezeItem(base, '2026-10-02').item, '2026-12-01').item;
+  const r = HK.recallItem([thawed], '雞胸肉', '2026-12-11');
+  assert.strictEqual(r.location, '冷藏');
+  assert.strictEqual(r.shelfDays, 3);
+  assert.strictEqual(r.expiry, '2026-12-14');
+  assert.strictEqual(r.generic, true);
+  assert.strictEqual(HK.estimateExpiry('雞胸肉', '肉類', '冷藏', '2026-12-11', [thawed]), '2026-12-14');
+  // 有沒解凍過的舊紀錄就用它(即使比較早建立)
+  const older = Object.assign({}, base, { id: 'o', expiry: '2026-10-03', createdAt: 1 });
+  assert.strictEqual(HK.recallItem([thawed, older], '雞胸肉', '2026-12-11').shelfDays, 2);
+  // 買來就冷凍的:下次仍放冷凍
+  const dumpling = HK.makeItem({ name: '水餃', category: '其他', location: '冷凍', quantity: 1, expiry: '2027-03-01' }, '2026-10-01').item;
+  const out = HK.applyEdit(dumpling, HK.makeItem(Object.assign({}, dumpling, { location: '冷藏' }), '2026-12-01', dumpling.id).item, '2026-12-01');
+  assert.strictEqual(HK.recallItem([out], '水餃', '2026-12-11').location, '冷凍');
+});
+
+test('applyEdit:移出冷凍時自己改成一週內的日期,也記為解凍', () => {
+  const frozen = HK.makeItem({ name: '牛肉', category: '肉類', location: '冷凍', quantity: 1, purchase: '2026-10-01', expiry: '2027-01-01' }, '2026-10-01').item;
+  const edit = (old, patch, today) => HK.applyEdit(old, HK.makeItem(Object.assign({}, old, patch), today, old.id).item, today);
+  const out = edit(frozen, { location: '冷藏', expiry: '2026-12-12' }, '2026-12-11');
+  assert.strictEqual(out.thawedAt, '2026-12-11');
+  assert.strictEqual(out.expiry, '2026-12-12');
+  assert.ok(!('thawedAt' in edit(frozen, { location: '冷藏', expiry: '2026-12-30' }, '2026-12-11'))); // 日期還很遠:改正資料
+  assert.ok(!('thawedAt' in edit(frozen, { location: '冷藏', expiry: '2026-10-04' }, '2026-10-01'))); // 剛買當天選錯位置
+});

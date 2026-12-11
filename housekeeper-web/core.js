@@ -199,6 +199,9 @@
   function applyEdit(old, next, today) {
     const r = Object.assign({}, old, next, { done: old.done, doneAt: old.doneAt, createdAt: old.createdAt });
     if (next.location !== old.location || next.expiry !== old.expiry) { delete r.locationBeforeFreeze; delete r.expiryBeforeFreeze; delete r.tempCBeforeFreeze; }
+    // 移出冷凍時自己把日期改短到一週內,也是解凍(剛買進來當天的修改多半是選錯位置,不算)
+    if (!old.done && old.location === '冷凍' && ['冷藏', '常溫'].includes(next.location) && THAW_DAYS[next.category]
+      && today && old.purchase < today && next.expiry < old.expiry && next.expiry <= addDays(today, 7)) r.thawedAt = today;
     const thaw = thawCap(old, next, today);
     if (thaw) {
       r.thawedAt = today;
@@ -1021,16 +1024,28 @@
   // 依過去同名物品預填:類別、位置、溫度、開封天數,以及「上次從購買到期的天數」套到今天(標為估算)
   function recallItem(items, name, today, shopping = []) {
     const k = s => String(s || '').replace(/\s+/g, '').toLowerCase(), n = k(name); if (!n) return null;
-    let hit = [...(items || [])].filter(i => k(i.name) === n).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0];
+    const same = [...(items || [])].filter(i => k(i.name) === n).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    // 解凍過的那筆,「購買→到期」含冷凍的好幾個月,不能當下次的保存天數:優先用沒解凍過的紀錄
+    let hit = same.find(i => !i.thawedAt) || same[0];
     // 開封、移到冷凍是買回來之後的事:下次購買要用原本的位置與到期日
     if (hit) hit = unfreezeItem(unopenItem(hit));
     if (!hit) {
       const sh = (shopping || []).filter(x => k(x.name) === n).sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0))[0];
       return sh ? { name: sh.name, category: sh.category, location: sh.location, quantity: sh.quantity || 1, tempC: '', openDays: '', shelfDays: null, expiry: null } : null;
     }
-    const span = daysLeft(hit.expiry, hit.purchase), ok = span !== null && span >= 1 && span <= 3650;
-    return { name: hit.name, category: hit.category, location: hit.location, quantity: hit.quantity || 1, tempC: hit.tempC === null || hit.tempC === undefined ? '' : hit.tempC,
-      openDays: hit.openDays || '', shelfDays: ok ? span : null, expiry: ok ? addDays(today, span) : null };
+    let span = daysLeft(hit.expiry, hit.purchase), location = hit.location, tempC = hit.tempC === null || hit.tempC === undefined ? '' : hit.tempC;
+    // 只有解凍過的紀錄:類別照舊,位置與天數改用一般估算(品名認得出冷凍品就仍放冷凍)
+    const generic = !!hit.thawedAt;
+    if (generic) {
+      const g = guessCategory(hit.name), known = !!g && g.category === hit.category;
+      if (known) location = g.location;
+      const l = LOCATIONS.find(x => x.name === location);
+      tempC = l && l.tempC !== null ? l.tempC : '';
+      span = known && g.days ? g.days : suggestExpiry(hit.category, location, today || todayStr()).days;
+    }
+    const ok = span !== null && span >= 1 && span <= 3650;
+    return { name: hit.name, category: hit.category, location, quantity: hit.quantity || 1, tempC,
+      openDays: hit.openDays || '', shelfDays: ok ? span : null, expiry: ok ? addDays(today, span) : null, generic };
   }
 
   // 依品名關鍵字猜類別與常見存放位置(新增物品時的建議,使用者可改)。找不到回傳 null。
