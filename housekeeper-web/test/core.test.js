@@ -2334,3 +2334,13 @@ test('applyEdit:移出冷凍時自己改成一週內的日期,也記為解凍', 
   assert.ok(!('thawedAt' in edit(frozen, { location: '冷藏', expiry: '2026-12-30' }, '2026-12-11'))); // 日期還很遠:改正資料
   assert.ok(!('thawedAt' in edit(frozen, { location: '冷藏', expiry: '2026-10-04' }, '2026-10-01'))); // 剛買當天選錯位置
 });
+
+test('非食品的油與用品不歸調味料或藥品', () => {
+  const cat = n => (HK.guessCategory(n) || {}).category;
+  for (const n of ['指甲油', '茶樹精油', '薰衣草精油', '護髮油', '嬰兒油', '玫瑰果油']) assert.strictEqual(cat(n), '保養品', n);
+  for (const n of ['機油', '潤滑油', '煤油', '蟑螂藥', '老鼠藥', '滅火器', '乾燥劑', '蠟燭']) assert.strictEqual(cat(n), '日用品', n);
+  for (const n of ['綠油精', '白花油', '感冒藥水']) assert.strictEqual(cat(n), '藥品', n);
+  // 反例:吃的油照舊
+  for (const n of ['花生油', '苦茶油', '橄欖油', '麻油', '香油', '黑麻油', '椰子油']) assert.strictEqual(cat(n), '調味料', n);
+  assert.strictEqual(cat('魚油'), '藥品');
+});
