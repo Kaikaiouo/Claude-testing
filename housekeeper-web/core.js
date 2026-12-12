@@ -534,6 +534,11 @@
   function splitCounted(line) {
     const tail = new RegExp(`\\s+(?:[@\uff20]\\s*)?(?:${LOC_WORD})$`).exec(line);
     const body = tail ? line.slice(0, tail.index) : line, out = []; let from = 0;
+    // 「2瓶鮮奶 1盒蛋」:數量寫在前面時,每一段都要是「數量+中文品名」且中間沒有空格
+    const words = body.trim().split(/\s+/);
+    if (words.length > 1 && words.every(w => !NOT_COUNT.test(w) && /^\p{Script=Han}/u.test((NUM_PREFIX.exec(w) || [])[3] || ''))) {
+      return words.map(x => x + (tail ? tail[0] : ''));
+    }
     for (const m of body.matchAll(COUNT_END)) {
       const name = body.slice(from, m.index).trim(), end = m.index + m[0].length;
       // 品名要有中文,不能像日期、尺寸或指定位置
@@ -547,7 +552,7 @@
   // 認不準的整段當品名、數量 1,不丟掉使用者打的字
   function parseShopInput(text) {
     const out = [];
-    for (let raw of pasteToLine(text).split(/[,\uff0c\u3001;\uff1b]+/).flatMap(x => splitCounted(x.trim()))) {
+    for (let raw of pasteToLine(text).split(/[,\uff0c\u3001;\uff1b]+/).flatMap(x => splitCounted(halfWidth(x).trim()))) {
       raw = raw.trim(); if (!raw) continue;
       const line = normalizeCount(halfWidth(raw).trim());
       const m = /^(.*?)\s*[x×*X]\s*(\d{1,4})\s*[^\s\d]{0,2}$/.exec(line)

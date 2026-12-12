@@ -2357,3 +2357,14 @@ test('只用空格隔開的「品名+數量」會分項，認不準就不拆', (
   assert.strictEqual(bulk('鮮奶一瓶 12/20').length, 1);
   assert.strictEqual(bulk('鮮奶2瓶 12/20 蛋一盒').length, 1);
 });
+
+test('數量寫在前面、空格隔開的多樣會分項', () => {
+  const shop = s => HK.parseShopInput(s).map(x => [x.name, x.quantity]);
+  const bulk = s => HK.parseBulk(s, '2026-12-12').items.map(i => [i.name, i.quantity]);
+  for (const f of [shop, bulk]) {
+    assert.deepStrictEqual(f('2瓶鮮奶 1盒蛋'), [['鮮奶', 2], ['蛋', 1]]);
+    assert.deepStrictEqual(f('兩瓶鮮奶　一盒雞蛋 3包餅乾'), [['鮮奶', 2], ['雞蛋', 1], ['餅乾', 3]]);
+  }
+  for (const n of ['3入組衛生紙 舒潔', '2瓶 鮮奶', '兩條根 貼布', '2瓶鮮奶 低脂']) assert.strictEqual(shop(n).length, 1, n);
+  assert.deepStrictEqual(HK.parseBulk('一把青菜 兩顆蘋果 冷藏', '2026-12-12').items.map(i => [i.name, i.location]), [['青菜', '冷藏'], ['蘋果', '冷藏']]);
+});
