@@ -2344,3 +2344,16 @@ test('非食品的油與用品不歸調味料或藥品', () => {
   for (const n of ['花生油', '苦茶油', '橄欖油', '麻油', '香油', '黑麻油', '椰子油']) assert.strictEqual(cat(n), '調味料', n);
   assert.strictEqual(cat('魚油'), '藥品');
 });
+
+test('只用空格隔開的「品名+數量」會分項，認不準就不拆', () => {
+  const shop = s => HK.parseShopInput(s).map(x => [x.name, x.quantity]);
+  const bulk = s => HK.parseBulk(s, '2026-12-12').items.map(i => [i.name, i.quantity]);
+  for (const f of [shop, bulk]) {
+    assert.deepStrictEqual(f('鮮奶2瓶 蛋一盒'), [['鮮奶', 2], ['蛋', 1]]);
+    assert.deepStrictEqual(f('鮮奶 x2 豆腐 兩盒　吐司一包'), [['鮮奶', 2], ['豆腐', 2], ['吐司', 1]]);
+  }
+  for (const n of ['衛生紙6包 舒潔', '義美 鮮奶', '電池 3號 4入', '衛生紙 12包 2串', '信封 A4 2包 膠帶一個']) assert.strictEqual(shop(n).length, 1, n);
+  assert.deepStrictEqual(HK.parseBulk('蘋果3顆 香蕉1串 @常溫', '2026-12-12').items.map(i => [i.name, i.location]), [['蘋果', '常溫'], ['香蕉', '常溫']]);
+  assert.strictEqual(bulk('鮮奶一瓶 12/20').length, 1);
+  assert.strictEqual(bulk('鮮奶2瓶 12/20 蛋一盒').length, 1);
+});

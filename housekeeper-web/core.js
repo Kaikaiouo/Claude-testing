@@ -529,11 +529,25 @@
     return markPlaces(listLines(text)).map(l => l.replace(PLACE_MARK, '$2').replace(/^\s*(?:\d{1,2}[、．）]|\d{1,2}[.)](?=\s))(?!\d)/, '').trim()).filter(Boolean).join('、');
   }
 
+  // 「鮮奶2瓶 蛋一盒」:只用空格隔開時,每一段都是「品名+數量」才分項;有一段不是就整行不動
+  const COUNT_END = new RegExp('(?:(?<![\\d十])(?:\\d{1,2}|[一二兩三四五六七八九十]{1,3})\\s*(?:個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根|串|束|塊)|\\s*[x×*X]\\s?\\d{1,2})(?=\\s+|$)', 'g');
+  function splitCounted(line) {
+    const tail = new RegExp(`\\s+(?:[@\uff20]\\s*)?(?:${LOC_WORD})$`).exec(line);
+    const body = tail ? line.slice(0, tail.index) : line, out = []; let from = 0;
+    for (const m of body.matchAll(COUNT_END)) {
+      const name = body.slice(from, m.index).trim(), end = m.index + m[0].length;
+      // 品名要有中文,不能像日期、尺寸或指定位置
+      if (!/\p{Script=Han}/u.test(name) || /\d$|\d[-\/.x×]\d|[@＠]/.test(name)) return [line];
+      out.push(body.slice(from, end).trim()); from = end;
+    }
+    // 最後的位置詞套用到每一項
+    return out.length > 1 && !body.slice(from).trim() ? out.map(x => x + (tail ? tail[0] : '')) : [line];
+  }
   // 購物清單輸入框:一次可打多樣(頓號、逗號分隔),數量寫法與批次輸入相同。
   // 認不準的整段當品名、數量 1,不丟掉使用者打的字
   function parseShopInput(text) {
     const out = [];
-    for (let raw of pasteToLine(text).split(/[,\uff0c\u3001;\uff1b]+/)) {
+    for (let raw of pasteToLine(text).split(/[,\uff0c\u3001;\uff1b]+/).flatMap(x => splitCounted(x.trim()))) {
       raw = raw.trim(); if (!raw) continue;
       const line = normalizeCount(halfWidth(raw).trim());
       const m = /^(.*?)\s*[x×*X]\s*(\d{1,4})\s*[^\s\d]{0,2}$/.exec(line)
@@ -1511,7 +1525,7 @@
       const mark = PLACE_MARK.exec(line);
       if (mark && !mark[2]) { section = mark[1]; continue; }
       const place = mark ? mark[1] : section;
-      for (const raw of (mark ? mark[2] : line).replace(/^[ \t]*\d{1,2}[、）．](?!\d)/, '').split(/[\n\r,，、;；]+|(?<=[瓶盒包袋罐顆個條片組入把支根串束塊打]|[x×]\s?\d{1,2})\s*(?:跟|和|與|及|還有|以及)\s*(?=[^\s\d])/)) parts.push({ raw, place });
+      for (const raw of (mark ? mark[2] : line).replace(/^[ \t]*\d{1,2}[、）．](?!\d)/, '').split(/[\n\r,，、;；]+|(?<=[瓶盒包袋罐顆個條片組入把支根串束塊打]|[x×]\s?\d{1,2})\s*(?:跟|和|與|及|還有|以及)\s*(?=[^\s\d])/)) for (const one of splitCounted(raw.trim())) parts.push({ raw: one, place });
     }
     for (let { raw, place } of parts) {
       raw = raw.replace(/^[\s\-•*·●]*\d+[.)](?!\d)\s*/, '').replace(/^[\s\-•*·●]+/, '').trim(); if (!raw) continue;
