@@ -534,9 +534,15 @@
   function splitCounted(line) {
     const tail = new RegExp(`\\s+(?:[@\uff20]\\s*)?(?:${LOC_WORD})$`).exec(line);
     const body = tail ? line.slice(0, tail.index) : line, out = []; let from = 0;
-    // 「2瓶鮮奶 1盒蛋」:數量寫在前面時,每一段都要是「數量+中文品名」且中間沒有空格
+    // 「2瓶鮮奶 1盒蛋」「鮮奶2瓶 1盒蛋」:每一段本身就是「數量+中文品名」或「中文品名+數量」(中間沒有空格),
+    // 而且至少一段的數量寫在前面,才照空格分項
     const words = body.trim().split(/\s+/);
-    if (words.length > 1 && words.every(w => !NOT_COUNT.test(w) && /^\p{Script=Han}/u.test((NUM_PREFIX.exec(w) || [])[3] || ''))) {
+    const front = w => !NOT_COUNT.test(w) && /^\p{Script=Han}/u.test((NUM_PREFIX.exec(w) || [])[3] || '');
+    const back = w => {
+      const m = [...w.matchAll(COUNT_END)].pop(), name = m ? w.slice(0, m.index) : '';
+      return /\p{Script=Han}/u.test(name) && !/\d$|\d[-\/.x×]\d|[@＠]/.test(name);
+    };
+    if (words.length > 1 && words.some(front) && words.every(w => front(w) || back(w))) {
       return words.map(x => x + (tail ? tail[0] : ''));
     }
     for (const m of body.matchAll(COUNT_END)) {
@@ -554,12 +560,15 @@
     const out = [];
     for (let raw of pasteToLine(text).split(/[,\uff0c\u3001;\uff1b]+/).flatMap(x => splitCounted(halfWidth(x).trim()))) {
       raw = raw.trim(); if (!raw) continue;
-      const line = normalizeCount(halfWidth(raw).trim());
+      const full = normalizeCount(halfWidth(raw).trim());
+      // 「鮮奶2瓶 冷藏」:位置詞先放一邊才讀得到數量,讀到後再接回品名(清單上看得到,不丟掉打的字)
+      const tail = new RegExp(`\\s+(?:[@＠]\\s*)?(?:${LOC_WORD})$`).exec(full);
+      const line = tail ? full.slice(0, tail.index) : full;
       const m = /^(.*?)\s*[x×*X]\s*(\d{1,4})\s*[^\s\d]{0,2}$/.exec(line)
         || /^(.*?\D)\s*(?<!\d)(\d{1,2})\s*(?:個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根|串|束|塊)$/.exec(line)
         || /^(.*?[^\sA-Za-z\d\-.\/])\s+(\d{1,2})$/.exec(line);
       const name = m ? m[1].trim() : '', qty = m ? +m[2] : 0;
-      out.push(name && qty >= 1 && qty <= 99 && !/[\/.\-:]$/.test(name) ? { name, quantity: qty } : { name: raw, quantity: 1 });
+      out.push(name && qty >= 1 && qty <= 99 && !/[\/.\-:]$/.test(name) ? { name: name + (tail ? tail[0] : ''), quantity: qty } : { name: raw, quantity: 1 });
     }
     return out.slice(0, 50);
   }
