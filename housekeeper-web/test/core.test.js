@@ -2395,3 +2395,9 @@ test('購物清單打的位置詞會記成存放位置，放入清單與分享�
   const back = HK.parseBackup(HK.exportBackup({ items: [], settings: {}, shopping: l }), '2026-12-13').shopping;
   assert.deepStrictEqual(back, l);
 });
+
+test('statusText:本機存不了時不說已儲存，雲端已收到的訊息照舊', () => {
+  assert.strictEqual(HK.statusText('已儲存在這個裝置', true), '已儲存在這個裝置');
+  for (const m of ['已儲存在這個裝置', '同步中…', HK.syncText(false, 10)]) assert.match(HK.statusText(m, false), /^這個裝置存不了資料/);
+  for (const m of [HK.syncText(true, 10), HK.syncText(true, 250000)]) assert.strictEqual(HK.statusText(m, false), m);
+});

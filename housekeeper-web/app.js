@@ -7,7 +7,20 @@
   // ---------- 儲存 ----------
   const LS = 'housekeeper.state.v1';
   function loadLocal() { try { const s = JSON.parse(localStorage.getItem(LS)); const c = HK.cleanState(s); if (c) return c.state; } catch (e) { /* 略過 */ } return null; }
-  function saveLocal() { try { localStorage.setItem(LS, JSON.stringify(state)); } catch (e) { /* 隱私模式等:略過 */ } }
+  let localOk = true; // 最近一次寫本機有沒有成功
+  function saveLocal() {
+    let ok = true;
+    try { localStorage.setItem(LS, JSON.stringify(state)); } catch (e) { ok = false; }
+    if (ok !== localOk) { localOk = ok; showSync(); if (!ok) announce($('sync').textContent); }
+  }
+  function showSync() {
+    const t = HK.statusText(syncMsg, localOk), e = $('sync');
+    e.textContent = t; e.classList.toggle('warn', t !== syncMsg);
+  }
+  // 一開頁就試寫一次:網站資料被封鎖時,不必等到第一次儲存才知道
+  function probeLocal() {
+    try { localStorage.setItem('housekeeper.probe', '1'); localStorage.removeItem('housekeeper.probe'); } catch (e) { localOk = false; }
+  }
 
   let state = loadLocal() || DEFAULT();
   state.settings = Object.assign(DEFAULT().settings, state.settings); if (!Array.isArray(state.shopping)) state.shopping = [];
@@ -31,7 +44,7 @@
     return null;
   }
 
-  function setSync(t) { syncMsg = t; $('sync').textContent = t; }
+  function setSync(t) { syncMsg = t; showSync(); }
   // 失敗後的自動重試:上傳失敗重傳;監聽被終止就重新訂閱(官方型別:終止後只有重新訂閱能恢復)
   let attempt = 0, retryTimer = null, listening = false, gone = false, slow = null;
   function scheduleRetry(code) {
@@ -287,7 +300,7 @@
     if (sortedDone.length > HCAP && !histAll) { const b = el('button', 'ghost', `顯示全部 ${sortedDone.length} 筆`); b.type = 'button'; b.dataset.fk = 'hist:more'; b.onclick = () => { histAll = true; render(); }; hm.append(b); }
     const oldN = searching ? 0 : HK.pruneDone(state.items, 90, t).removed.length; // 清除是整批的,搜尋中不放,免得以為只清符合的
     if (oldN) { const b = el('button', 'ghost', `清除 90 天前的紀錄（${oldN}）`); b.type = 'button'; b.dataset.fk = 'hist:prune'; b.onclick = () => { const r = HK.pruneDone(state.items, 90, today()); state.items = r.kept; commit(); snack(`已清除 ${r.removed.length} 筆舊紀錄`, '復原', () => { state.items = HK.mergeItems(state.items, r.removed); commit(); }); }; hm.append(b); }
-    $('sync').textContent = syncMsg;
+    showSync();
     const left = state.shopping.filter(x => !x.bought).length; $('btnShop').textContent = left ? `購物清單 ${left}` : '購物清單';
     refocus(fk); refocusRow(at);
     if (inExtra && focusLost()) { const e = $('list').querySelector('.info') || addBtn(); if (e) e.focus({ preventScroll: true }); }
@@ -1157,5 +1170,5 @@
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { refreshDay(); comeBack(); } else if (dirty) { clearTimeout(timer); flush(); } });
   window.addEventListener('online', comeBack);
   window.__hk = { state: () => state, commit };
-  render(); initCloud(); initScan();
+  probeLocal(); render(); initCloud(); initScan();
 })();
