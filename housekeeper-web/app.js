@@ -414,7 +414,8 @@
         cb.onchange = () => { x.bought = cb.checked; commit(); showShop(); };
         const t = el('span', 'nm', x.name + (x.quantity > 1 ? ` ×${x.quantity}` : '')), words = el('span', 'words'); words.append(t); lab.append(cb, words); li.append(lab);
         const have = x.bought ? '' : HK.onHandText(HK.onHand(state.items, x.name, today()), today());
-        if (have) { const h = el('span', 'have', have); h.id = 'have-' + x.id; cb.setAttribute('aria-describedby', h.id); words.append(h); }
+        if (x.placed) { const p = el('span', 'have', `放${x.location}`); p.id = 'place-' + x.id; words.append(p); cb.setAttribute('aria-describedby', p.id); }
+        if (have) { const h = el('span', 'have', have); h.id = 'have-' + x.id; cb.setAttribute('aria-describedby', x.placed ? `place-${x.id} ${h.id}` : h.id); words.append(h); }
         const acts = el('div', 'acts');
         if (x.bought) {
           const put = el('button', '', '放入清單'); put.title = '轉成要追蹤到期日的物品'; put.setAttribute('aria-label', `${x.name} 放入清單`); put.dataset.fk = `shop:${x.id}:put`;
@@ -472,7 +473,7 @@
     for (const x of list) addToShopping(x);
     inp.value = ''; showShop(); $('shopName').focus();
     const had = list.filter(x => HK.onHand(state.items, x.name, today())).map(x => x.name);
-    announce(`已加入購物清單：${list.map(x => x.name + (x.quantity > 1 ? ` ${x.quantity} 份` : '')).join('、')}${had.length ? `。家裡還有：${had.join('、')}` : ''}`);
+    announce(`已加入購物清單：${list.map(x => x.name + (x.quantity > 1 ? ` ${x.quantity} 份` : '') + (x.placed ? `，放${x.location}` : '')).join('、')}${had.length ? `。家裡還有：${had.join('、')}` : ''}`);
   };
 
   // ---------- 表單 ----------

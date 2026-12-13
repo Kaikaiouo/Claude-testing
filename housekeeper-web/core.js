@@ -487,9 +487,11 @@
     const name = String(f.name || '').trim().slice(0, 40);
     if (!name) return null;
     const qty = Math.round(Number(f.quantity));
-    return { id: id || newId(), name, category: CATEGORIES.includes(f.category) ? f.category : '其他',
+    return Object.assign({ id: id || newId(), name, category: CATEGORIES.includes(f.category) ? f.category : '其他',
       location: LOCATIONS.some(l => l.name === f.location) ? f.location : '冷藏',
-      quantity: qty >= 1 && qty <= 99 ? qty : 1, bought: !!f.bought, addedAt: Number.isFinite(f.addedAt) ? f.addedAt : now };
+      quantity: qty >= 1 && qty <= 99 ? qty : 1, bought: !!f.bought, addedAt: Number.isFinite(f.addedAt) ? f.addedAt : now },
+      // placed:位置是使用者自己打的,清單上要顯示,放入清單時照它估到期日
+      f.placed && LOCATIONS.some(l => l.name === f.location) ? { placed: true } : null);
   }
   // 貼上來的清單:去掉自己分享出去的標題與類別行、勾選框與項目符號、價格,只留品名那部分
   const PRICE = /(?:NT)?[$＄]\s?\d+(?:,\d{3})*(?:\.\d+)?|[ \t]+\d{1,5}[ \t]*元(?=[ \t]*(?:[,，、;；\r\n]|$))/g;
@@ -561,14 +563,15 @@
     for (let raw of pasteToLine(text).split(/[,\uff0c\u3001;\uff1b]+/).flatMap(x => splitCounted(halfWidth(x).trim()))) {
       raw = raw.trim(); if (!raw) continue;
       const full = normalizeCount(halfWidth(raw).trim());
-      // 「鮮奶2瓶 冷藏」:位置詞先放一邊才讀得到數量,讀到後再接回品名(清單上看得到,不丟掉打的字)
-      const tail = new RegExp(`\\s+(?:[@＠]\\s*)?(?:${LOC_WORD})$`).exec(full);
+      // 「鮮奶2瓶 冷藏」：位置詞不算品名，另外記成存放位置（清單列上看得到）
+      const tail = new RegExp(`\\s+(?:[@＠]\\s*)?(${LOC_WORD})$`).exec(full);
       const line = tail ? full.slice(0, tail.index) : full;
       const m = /^(.*?)\s*[x×*X]\s*(\d{1,4})\s*[^\s\d]{0,2}$/.exec(line)
         || /^(.*?\D)\s*(?<!\d)(\d{1,2})\s*(?:個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根|串|束|塊)$/.exec(line)
         || /^(.*?[^\sA-Za-z\d\-.\/])\s+(\d{1,2})$/.exec(line);
       const name = m ? m[1].trim() : '', qty = m ? +m[2] : 0;
-      out.push(name && qty >= 1 && qty <= 99 && !/[\/.\-:]$/.test(name) ? { name: name + (tail ? tail[0] : ''), quantity: qty } : { name: raw, quantity: 1 });
+      const item = name && qty >= 1 && qty <= 99 && !/[\/.\-:]$/.test(name) ? { name, quantity: qty } : { name: tail ? raw.replace(new RegExp(`\\s+(?:[@\uff20]\\s*)?(?:${LOC_WORD})$`), '') : raw, quantity: 1 };
+      out.push(tail ? Object.assign(item, { location: locName(tail[1]), placed: true }) : item);
     }
     return out.slice(0, 50);
   }
@@ -577,7 +580,7 @@
   function addShopping(list, f, now = Date.now()) {
     const it = makeShopItem(f, undefined, now); if (!it) return { list, added: null, merged: false };
     const k = s => s.replace(/\s+/g, '').toLowerCase(), key = k(it.name), hit = list.find(x => !x.bought && k(x.name) === key);
-    if (hit) return { list: list.map(x => (x === hit ? Object.assign({}, x, { quantity: Math.min(99, x.quantity + it.quantity) }) : x)), added: hit, merged: true };
+    if (hit) return { list: list.map(x => (x === hit ? Object.assign({}, x, { quantity: Math.min(99, x.quantity + it.quantity) }, it.placed ? { location: it.location, placed: true } : null) : x)), added: hit, merged: true };
     return { list: [...list, it], added: it, merged: false };
   }
   // 購物清單項目的數量加減(限 1–99);沒有變化時回傳原陣列,呼叫端可據此不寫入
@@ -612,7 +615,7 @@
   function shopToForm(s, today, items = []) {
     // 其他/冷藏 是沒分類時的預設值(舊清單裡手動加的鮮奶也是),重新判斷,避免鮮奶被估成 30 天
     const d = s.category === '其他' && s.location === '冷藏' ? shopDefaults(s.name, items) : {};
-    const category = d.category || s.category, location = d.location || s.location;
+    const category = d.category || s.category, location = s.placed ? s.location : d.location || s.location; // 自己打的位置優先
     const h = recallItem(items, s.name, today), same = !!h && h.category === category && h.location === location;
     const l = LOCATIONS.find(x => x.name === location);
     const expiry = estimateExpiry(s.name, category, location, today, items);
@@ -650,7 +653,7 @@
   function shoppingText(list) {
     const todo = (list || []).filter(x => !x.bought); if (!todo.length) return '';
     const out = ['【購物清單】'];
-    for (const g of groupShopping(todo)) { out.push(g.category); for (const x of g.items) out.push(`□ ${x.name}${x.quantity > 1 ? ' ×' + x.quantity : ''}`); }
+    for (const g of groupShopping(todo)) { out.push(g.category); for (const x of g.items) out.push(`□ ${x.name}${x.quantity > 1 ? ' ×' + x.quantity : ''}${x.placed ? ' @' + x.location : ''}`); }
     return out.join('\n');
   }
 

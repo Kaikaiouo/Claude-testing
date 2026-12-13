@@ -2368,7 +2368,30 @@ test('數量寫在前面、空格隔開的多樣會分項', () => {
     assert.deepStrictEqual(f('兩瓶鮮奶　一盒雞蛋 3包餅乾'), [['鮮奶', 2], ['雞蛋', 1], ['餅乾', 3]]);
   }
   for (const n of ['3入組衛生紙 舒潔', '2瓶 鮮奶', '兩條根 貼布', '2瓶鮮奶 低脂']) assert.strictEqual(shop(n).length, 1, n);
-  assert.deepStrictEqual(shop('鮮奶2瓶 蛋一盒 冷藏'), [['鮮奶 冷藏', 2], ['蛋 冷藏', 1]]);
-  assert.deepStrictEqual(shop('豆腐 冷藏'), [['豆腐 冷藏', 1]]);
+  assert.deepStrictEqual(shop('鮮奶2瓶 蛋一盒 冷藏'), [['鮮奶', 2], ['蛋', 1]]);
+  assert.deepStrictEqual(shop('豆腐 冷藏'), [['豆腐', 1]]);
   assert.deepStrictEqual(HK.parseBulk('一把青菜 兩顆蘋果 冷藏', '2026-12-12').items.map(i => [i.name, i.location]), [['青菜', '冷藏'], ['蘋果', '冷藏']]);
+});
+
+test('購物清單打的位置詞會記成存放位置，放入清單與分享都照它', () => {
+  const [a] = HK.parseShopInput('雞胸肉2盒 冷凍庫');
+  assert.deepStrictEqual(a, { name: '雞胸肉', quantity: 2, location: '冷凍', placed: true });
+  assert.strictEqual(HK.parseShopInput('冰箱')[0].name, '冰箱');
+  assert.strictEqual(HK.parseShopInput('吐司')[0].placed, undefined);
+  let l = HK.addShopping([], Object.assign(HK.shopDefaults(a.name, []), a), 1).list;
+  assert.deepStrictEqual([l[0].category, l[0].location, l[0].placed], ['肉類', '冷凍', true]);
+  // 沒打位置的同名項目併入時不蓋掉；打了新位置就換成新的
+  l = HK.addShopping(l, { name: '雞胸肉', quantity: 1 }, 2).list;
+  assert.deepStrictEqual([l[0].quantity, l[0].location], [3, '冷凍']);
+  assert.strictEqual(HK.addShopping(l, { name: '雞胸肉', location: '冷藏', placed: true }, 3).list[0].location, '冷藏');
+  assert.strictEqual(HK.shopToForm(l[0], '2026-12-13').location, '冷凍');
+  // 認不出類別的品名打了冷藏：不被舊紀錄或品名猜測蓋掉
+  const bread = HK.makeShopItem({ name: '麵包', category: '其他', location: '冷藏', placed: true }, 'b', 1);
+  assert.strictEqual(HK.shopToForm(bread, '2026-12-13').location, '冷藏');
+  const text = HK.shoppingText(l);
+  assert.match(text, /□ 雞胸肉 ×3 @冷凍/);
+  assert.deepStrictEqual(HK.parseShopInput(text), [{ name: '雞胸肉', quantity: 3, location: '冷凍', placed: true }]);
+  assert.deepStrictEqual(HK.parseBulk(text, '2026-12-13').items.map(i => [i.name, i.quantity, i.location]), [['雞胸肉', 3, '冷凍']]);
+  const back = HK.parseBackup(HK.exportBackup({ items: [], settings: {}, shopping: l }), '2026-12-13').shopping;
+  assert.deepStrictEqual(back, l);
 });
