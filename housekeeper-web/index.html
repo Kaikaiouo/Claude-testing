@@ -72,7 +72,7 @@
   .stat[aria-pressed="true"] { border-bottom-color:var(--brand); background:var(--surface); }
   .tools { display:flex; gap:8px; margin-bottom:10px; }
   .tools input { flex:1; min-width:0; }
-  .chips { display:flex; gap:18px; overflow-x:auto; scrollbar-width:none; }
+  .chips { display:flex; flex-wrap:wrap; gap:4px 18px; } /* 放不下就換行:橫向捲動且沒捲軸時,後面的位置在窄畫面看不到 */
   .chip { flex:none; border:0; border-bottom:2px solid transparent; border-radius:0; padding:4px 1px; color:var(--muted); letter-spacing:.06em; }
   .chip[aria-pressed="true"] { color:var(--fg); border-bottom-color:var(--brand); font-weight:700; }
 
@@ -197,7 +197,7 @@
     .layout { display:grid; grid-template-columns:280px minmax(0,1fr); gap:28px; align-items:start; }
     .side { position:sticky; top:16px; padding:0; }
     .stats { grid-template-columns:repeat(2,1fr); } .tools { flex-direction:column; } .tools select { width:100% !important; }
-    .chips { flex-wrap:wrap; overflow:visible; gap:8px 18px; margin-bottom:10px; }
+    .chips { gap:8px 18px; margin-bottom:10px; }
     li.grp { padding-top:22px; } li.grp:first-child { padding-top:0; }
     .banner { margin-bottom:20px; }
     .addwide { display:block; } .fab { display:none; }
