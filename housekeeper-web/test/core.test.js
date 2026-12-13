@@ -2401,3 +2401,26 @@ test('statusText:本機存不了時不說已儲存，雲端已收到的訊息照
   for (const m of ['已儲存在這個裝置', '同步中…', HK.syncText(false, 10)]) assert.match(HK.statusText(m, false), /^這個裝置存不了資料/);
   for (const m of [HK.syncText(true, 10), HK.syncText(true, 250000)]) assert.strictEqual(HK.statusText(m, false), m);
 });
+
+test('guessCategory:名字帶蚵、魚、雞、鴨的蔬菜,小白菜類,糕餅與漏認的常見蔬果', () => {
+  const g = n => { const r = HK.guessCategory(n); return r && `${r.category}/${r.location}/${r.days || ''}`; };
+  for (const n of ['小白菜', '奶油白菜', '蚵白菜', '蚵仔白菜', '魚腥草', '雞肉絲菇', '鴨兒芹', '雞毛菜', '大陸妹', '水蓮', '川七', '苜蓿芽']) assert.equal(g(n), '蔬菜/冷藏/4', n);
+  assert.equal(g('大白菜'), '蔬菜/冷藏/10');
+  assert.equal(g('魚腥草茶'), '飲料/常溫/');
+  assert.equal(g('蚵仔'), '肉類/冷藏/2');
+  assert.equal(g('魚豆腐'), '肉類/冷藏/3');
+  assert.equal(g('奶油麵包'), '其他/常溫/4');
+  assert.equal(g('奶油'), '乳製品/冷藏/');
+  assert.equal(g('肉桂捲'), '其他/常溫/4');
+  assert.equal(g('肉桂粉'), '調味料/常溫/');
+  assert.equal(g('蘋果派'), '其他/冷藏/3');
+  assert.equal(g('菜脯蛋'), '其他/冷藏/3');
+  assert.equal(g('菜脯'), '其他/冷藏/90');
+  assert.equal(g('龍鬚糖'), '其他/常溫/14');
+  assert.equal(g('蹄膀'), '肉類/冷藏/3');
+  assert.equal(g('桑葚'), '水果/冷藏/5');
+  assert.equal(g('桑葚醬'), '調味料/常溫/');
+  for (const n of ['敏豆', '皇帝豆']) assert.equal(g(n), '蔬菜/冷藏/', n);
+  for (const n of ['枇杷', '金桔', '雪蓮果']) assert.equal(g(n), '水果/冷藏/', n);
+  assert.equal(g('枇杷膏'), '藥品/藥箱/');
+});
