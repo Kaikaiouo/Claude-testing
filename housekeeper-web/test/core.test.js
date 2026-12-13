@@ -2444,3 +2444,13 @@ test('分享出去的清單貼回:品名裡的入數、包裝規格不當成數�
   assert.deepStrictEqual(HK.parseBulk('衛生紙(12包) x3', today).items.map(i => [i.name, i.quantity]), [['衛生紙(12包)', 3]]);
   assert.deepStrictEqual(HK.parseBulk('鮮奶(2瓶)', today).items.map(i => [i.name, i.quantity]), [['鮮奶', 2]]);
 });
+
+test('一次新增:「到」「效期到」接日期時不黏在品名裡', () => {
+  const today = '2026-12-13';
+  for (const [text, name] of [['鮮奶到12/20', '鮮奶'], ['鮮奶 到 12/20', '鮮奶'], ['鮮奶 效期到 115/12/20', '鮮奶'],
+    ['鮮奶有效期限到2026/12/20', '鮮奶'], ['鮮奶 保存期限至:12/20', '鮮奶'], ['鮮奶 賞味期限到 20261220', '鮮奶'], ['鮮奶到20號', '鮮奶']]) {
+    assert.deepStrictEqual(HK.parseBulk(text, today).items.map(i => [i.name, i.expiry]), [[name, '2026-12-20']], text);
+  }
+  assert.strictEqual(HK.guessCategory('綠豆椪').days, 14);
+  assert.strictEqual(HK.guessCategory('鬆餅粉').location, '常溫');
+});
