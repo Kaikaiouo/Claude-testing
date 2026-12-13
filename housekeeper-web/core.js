@@ -519,14 +519,25 @@
       return line;
     });
   }
+  // 自己分享出去的列,品名結尾像數量(「雞蛋10入」「衛生紙(12包)」)時補上 x1,貼回來才不會被當成買了 10 個
+  const looksCounted = name => normalizeCount(name) !== name || /[x×*X]\s*\d{1,4}$/.test(name) || /\d\s*(?:個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根|串|束|塊)?$/.test(name) && !/[A-Za-z]\d+$/.test(name);
+  const keepName = (name, qty) => (qty ? `${name} x${qty}` : looksCounted(name) ? `${name} x1` : name);
   // full:保留到期日與位置(一次新增用);否則只留品名與數量(購物清單用)
-  const sharedRow = (line, full) => line.replace(SHARED_ROW, (_, name, qty, loc, date, est) => `${name}${qty ? ' x' + qty : ''}${full ? ` ${date}${est ? ' \u4f30\u7b97' : ''} @${loc}` : ''}`);
+  const sharedRow = (line, full) => line.replace(SHARED_ROW, (_, name, qty, loc, date, est) => `${keepName(name, qty)}${full ? ` ${date}${est ? ' \u4f30\u7b97' : ''} @${loc}` : ''}`);
+  // 分享的購物清單列「□ 品名 ×2 @冷凍」
+  const SHOP_ROW = /^(.+?)(?:\s*\u00d7(\d{1,2}))?(\s+@(?:冷藏|冷凍|常溫|櫃子|藥箱))?\s*$/;
   function listLines(text, full = false) {
     const lines = String(text || '').split(/\r\n|\r|\n/);
     // 類別行只在看得出是分享出去的清單時才略過,手打的「飲料」仍算一項
     const shared = lines.some(l => /^\s*(?:【購物清單】|□)/.test(l));
+    // 標題和「□」都在,才確定是這個 App 分享的格式(別人手打的勾選清單仍照一般規則讀數量)
+    const ours = lines.some(l => /^\s*【購物清單】\s*$/.test(l));
     return lines.filter(l => !LIST_TITLE.test(l) && !(shared && CATEGORIES.includes(l.trim())))
-      .map(l => (SHARED_ROW.test(l) ? sharedRow(l, full) : l.replace(LIST_MARK, '').replace(PRICE, '')));
+      .map(l => {
+        if (SHARED_ROW.test(l)) return sharedRow(l, full);
+        const bare = l.replace(LIST_MARK, '').replace(PRICE, '');
+        return ours && /^\s*□/.test(l) ? bare.replace(SHOP_ROW, (_, name, qty, loc) => keepName(name, qty) + (loc || '')) : bare;
+      });
   }
   // 單行輸入框貼多行文字時瀏覽器會把換行吃掉、黏成一串:先整理成用頓號分隔的一行
   function pasteToLine(text) {
@@ -1504,7 +1515,8 @@
   // 「鮮奶(2瓶)」「豆腐(兩盒)」:括號裡的少量數字是買了幾個;「魚油(90顆)」「衛生紙(6入)」是包裝規格,不動
   const PAREN_COUNT = new RegExp(`\\s*[(\\uff08]\\s*(${CN_NUM}|\\d{1,2})\\s*(瓶|包|盒|顆|條|袋|罐|組|個|支|根|把|串|束|塊)\\s*[)\\uff09](?=\\s|$)`);
   function normalizeCount(text) {
-    const line = text.replace(PAREN_COUNT, (all, n, unit, at) => (at > 0 && cnNumber(n) >= 1 && cnNumber(n) <= 12 ? ` ${n}${unit}` : all));
+    const counted = /[x×*X]\s*\d{1,4}(?!\d)/.test(text); // 已經寫了 x3,括號裡的是包裝規格
+    const line = text.replace(PAREN_COUNT, (all, n, unit, at) => (!counted && at > 0 && cnNumber(n) >= 1 && cnNumber(n) <= 12 ? ` ${n}${unit}` : all));
     const ds = DOZEN_SUFFIX.exec(line);
     if (ds && ds.index > 0) return `${line.slice(0, ds.index)} x${dozens(ds[1])}${line.slice(ds.index + ds[0].length)}`;
     const dp = DOZEN_PREFIX.exec(line);

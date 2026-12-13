@@ -2424,3 +2424,23 @@ test('guessCategory:名字帶蚵、魚、雞、鴨的蔬菜,小白菜類,糕餅�
   for (const n of ['枇杷', '金桔', '雪蓮果']) assert.equal(g(n), '水果/冷藏/', n);
   assert.equal(g('枇杷膏'), '藥品/藥箱/');
 });
+
+test('分享出去的清單貼回:品名裡的入數、包裝規格不當成數量', () => {
+  const today = '2026-12-13';
+  for (const name of ['雞蛋10入', '舒潔衛生紙(12包)', '啤酒(6罐)', '牛肉 3~5片', '鮮奶', '維他命 B12']) {
+    for (const quantity of [1, 3]) {
+      const item = HK.makeItem({ name, quantity, location: '冷藏', expiry: '2026-12-15' }, today, 'a').item;
+      const list = HK.expiringText([item], today);
+      const shop = HK.shoppingText([HK.makeShopItem({ name, quantity, location: '冷凍', placed: true }, 's')]);
+      const b = HK.parseBulk(list, today).items.map(i => [i.name, i.quantity, i.expiry]);
+      assert.deepStrictEqual(b, [[name, quantity, '2026-12-15']], `批次 ${name} ${quantity}`);
+      for (const t of [list, shop, HK.pasteToLine(list), HK.pasteToLine(shop)]) {
+        assert.deepStrictEqual(HK.parseShopInput(t).map(i => [i.name, i.quantity]), [[name, quantity]], `購物 ${name} ${quantity} ${t}`);
+      }
+    }
+  }
+  // 自己打的勾選清單照舊讀數量;已寫 x3 時括號裡的是規格
+  assert.deepStrictEqual(HK.parseShopInput('□ 雞蛋10入').map(i => i.quantity), [10]);
+  assert.deepStrictEqual(HK.parseBulk('衛生紙(12包) x3', today).items.map(i => [i.name, i.quantity]), [['衛生紙(12包)', 3]]);
+  assert.deepStrictEqual(HK.parseBulk('鮮奶(2瓶)', today).items.map(i => [i.name, i.quantity]), [['鮮奶', 2]]);
+});
