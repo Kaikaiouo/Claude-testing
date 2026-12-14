@@ -573,7 +573,7 @@
   // 認不準的整段當品名、數量 1,不丟掉使用者打的字
   function parseShopInput(text) {
     const out = [];
-    for (let raw of joinShopTraits(pasteToLine(text).split(/[,\uff0c\u3001;\uff1b]+/).flatMap(x => splitCounted(halfWidth(x).trim())))) {
+    for (let raw of joinShopTraits(pasteToLine(text).split(/[,\uff0c\u3001;\uff1b]+/).flatMap(x => splitCounted(spaceLoc(halfWidth(x).trim()))))) {
       const full = normalizeCount(halfWidth(raw).trim());
       // 「鮮奶2瓶 冷藏」：位置詞不算品名，另外記成存放位置（清單列上看得到）
       const tail = new RegExp(`\\s+(?:[@＠]\\s*)?(${LOC_WORD})$`).exec(full);
@@ -1382,7 +1382,7 @@
   function noSuchDay(text, today) {
     if (parseDay(today) === null) return false;
     const tm = DATE_THIS.exec(text);
-    if (tm) return !thisMonth(tm[2], today);
+    if (tm) return !thisMonth(tm[2], tm[3], today);
     const c = DATE_CAL.exec(text);
     if (c) return !!(c[4] || c[5]) && !calDate(c[2], c[3], c[4] || c[5], c[6], today);
     const s = DATE_SOLID.exec(text);
@@ -1411,21 +1411,25 @@
     }
     return [y - 1, y, y + 1].map(yy => monthEnd(yy, mo)).find(d => daysLeft(d, today) >= -30) || null;
   }
-  // 「本月20日」「這個月20號到期」:寫明是本月,過了就照實顯示過期。「下個月 5號」仍不讀
-  const DATE_THIS = new RegExp(`^(.*?)(?:\\s+(?:\u5230|\u81f3)?|(?<![\\s\u7c3d\u5831\u5468])\u5230|${DATE_LABEL}\\s*(?:\u5230|\u81f3)?\\s*[:\\uff1a]?)\\s*(?:\u672c|\u9019\u500b|\u9019)\u6708\\s*(\\d{1,2})[\u65e5\u865f]\\s*(?:(?:\u4e4b|\u4ee5)?\u524d|\u6b62|\u5230\u671f|\u904e\u671f)?$`, 'i');
-  const thisMonth = (d, today) => { const s = `${today.slice(0, 8)}${pad(+d)}`; return parseDay(s) !== null ? s : null; };
+  // 「本月20日」「這個月20號到期」:寫明是本月,過了就照實顯示過期。「下個月5號」是下一個月的那天
+  const DATE_THIS = new RegExp(`^(.*?)(?:\\s+(?:\u5230|\u81f3)?|(?<![\\s\u7c3d\u5831\u5468])\u5230|${DATE_LABEL}\\s*(?:\u5230|\u81f3)?\\s*[:\\uff1a]?)\\s*(\u672c|\u9019\u500b|\u9019|\u4e0b\u500b|\u4e0b)\u6708\\s*(\\d{1,2})[\u65e5\u865f]\\s*(?:(?:\u4e4b|\u4ee5)?\u524d|\u6b62|\u5230\u671f|\u904e\u671f)?$`, 'i');
+  const thisMonth = (word, d, today) => {
+    // \u4e0b = 下
+    const first = `${today.slice(0, 8)}01`, s = `${(word[0] === '\u4e0b' ? addMonths(first, 1) : first).slice(0, 8)}${pad(+d)}`;
+    return parseDay(s) !== null ? s : null;
+  };
   // 語音輸入常打成國字:「十二月二十日」「本月二十號」「二十號到期」換成數字,後面照一般日期讀。
   // 要有「日/號」而且寫在一段的結尾,品名裡的「三月一號米」不動
   const CN_DAY = '(\u4e09\u5341\u4e00?|\u4e8c?\u5341[\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d]?|[\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d])';
   const CN_MONTH_DAY = new RegExp(`(\u5341[\u4e00\u4e8c]?|[\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d])\u6708${CN_DAY}([\u65e5\u865f])(?=$|[\\s,\\uff0c\u3001;\\uff1b)\\uff09@]|\u5230\u671f|\u904e\u671f|\u524d|\u6b62)`, 'gm');
-  const CN_DAY_ONLY = new RegExp(`(?<=(?:\u672c|\u9019\u500b|\u9019)\u6708|\\s)${CN_DAY}([\u65e5\u865f])(?=\\s*(?:\u5230\u671f|\u904e\u671f))|(?<=(?:\u672c|\u9019\u500b|\u9019)\u6708)${CN_DAY}([\u65e5\u865f])`, 'g');
+  const CN_DAY_ONLY = new RegExp(`(?<=(?:\u672c|\u9019\u500b|\u9019|\u4e0b\u500b|\u4e0b)\u6708|\\s)${CN_DAY}([\u65e5\u865f])(?=\\s*(?:\u5230\u671f|\u904e\u671f))|(?<=(?:\u672c|\u9019\u500b|\u9019|\u4e0b\u500b|\u4e0b)\u6708)${CN_DAY}([\u65e5\u865f])`, 'g');
   const cnDates = text => text
     .replace(CN_MONTH_DAY, (_, m, d, unit) => `${cnNumber(m)}\u6708${cnNumber(d)}${unit}`)
     .replace(CN_DAY_ONLY, (_, d1, u1, d2, u2) => `${cnNumber(d1 || d2)}${u1 || u2}`);
   function splitDate(text, today) {
     const tm = DATE_THIS.exec(text);
     if (tm) {
-      const name = stripLabel(tm[1]), date = parseDay(today) === null ? null : thisMonth(tm[2], today);
+      const name = stripLabel(tm[1]), date = parseDay(today) === null ? null : thisMonth(tm[2], tm[3], today);
       return name && date ? { name, date } : null;
     }
     const cal = DATE_CAL.exec(text);
@@ -1472,7 +1476,7 @@
     if (!m) {
       const dd = DATE_DAY.exec(text); if (!dd) return null;
       const name = stripLabel(dd[1]), date = dayOnly(+(dd[2] || dd[3] || dd[4]), today);
-      return name && date && !/\u6708$/.test(name) ? { name, date } : null; // 「下個月 5號」指哪天不在這裡猜
+      return name && date && !/\u6708$/.test(name) ? { name, date } : null; // 「下下個月 5號」這類不猜
     }
     const name = stripLabel(m[1]); if (!name) return null;
     const year = m[2] && m[2].length === 3 ? +m[2] + 1911 : m[2];
@@ -1667,6 +1671,9 @@
   const LOC_ALIAS = { 冷藏室: '冷藏', 冰箱: '冷藏', 冷凍庫: '冷凍', 冷凍室: '冷凍', 櫥櫃: '櫃子', 藥櫃: '藥箱' };
   const LOC_WORD = ['冷藏室', '冷凍庫', '冷凍室', '冷藏', '冷凍', '冰箱', '常溫', '櫥櫃', '櫃子', '藥櫃', '藥箱'].join('|');
   const locName = w => LOC_ALIAS[w] || w;
+  // 「水餃2包冷凍」:數量後面直接接位置,補一個空格讓數量和位置都讀得到。
+  // 位置詞後面還有字就不動(「2包冷凍食品」是品名)
+  const spaceLoc = text => text.replace(new RegExp(`((?:\\d{1,2}|${CN_NUM})\\s*${END_MEASURE})(?=(?:${LOC_WORD})(?=[\\s,\\uff0c\\u3001;\\uff1b]|$))`, 'gm'), '$1 ');
   const BULK_MAX = 50; // 一次新增的上限
   function parseBulk(text, today, history = [], hints = {}) {
     const unknown = new Set();
@@ -1678,7 +1685,7 @@
     const skip = raw => { skipped.push(raw); held.push(keep(raw, at)); };
     const badDate = (raw, why) => { skip(raw); dateProblems.push({ raw, why }); };
     let section = '';
-    for (const line of joinDateLines(markPlaces(listLines(dropWeekday(cnDates(halfWidth(text)), today), true)), today)) {
+    for (const line of joinDateLines(markPlaces(listLines(dropWeekday(cnDates(spaceLoc(halfWidth(text))), today), true)), today)) {
       const mark = PLACE_MARK.exec(line);
       if (mark && !mark[2]) { section = mark[1]; continue; }
       const place = mark ? mark[1] : section;

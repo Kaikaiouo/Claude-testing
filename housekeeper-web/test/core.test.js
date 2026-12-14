@@ -1959,7 +1959,7 @@ test('parseBulk:有「到期/到」字樣的幾號認成日期;只寫號數不�
   for (const s of ['鮮奶 20號到期', '鮮奶 到20號', '鮮奶 20日到期', '鮮奶 有效期限20號', '鮮奶 到期日:20號']) assert.deepStrictEqual(one(s), ['鮮奶', '2026-12-20'], s);
   assert.deepStrictEqual(one('鮮奶 5號到期'), ['鮮奶', '2026-12-05']);
   assert.deepStrictEqual(one('鮮奶 2號到期'), ['鮮奶', '2027-01-02']);
-  for (const s of ['鮮奶 20號', '電池 5號', '鮮奶 下個月 5號到期']) assert.strictEqual(one(s)[1], null, s);
+  for (const s of ['鮮奶 20號', '電池 5號', '鮮奶 下下個月 5號到期']) assert.strictEqual(one(s)[1], null, s);
   // 沒有這一天的不加入(以前會把日期留在品名裡改用估算)
   assert.strictEqual(HK.parseBulk('鮮奶 32號到期', '2026-12-06').items.length, 0);
   assert.strictEqual(HK.parseBulk('鮮奶 31號到期', '2026-11-10').items.length, 0);
@@ -2076,7 +2076,7 @@ test('一次新增:寫明到期但沒有那一天,整行不加入', () => {
     assert.equal(r.items.length, 0, t);
     assert.deepEqual(r.dateProblems, [{ raw: t, why: 'day' }], t);
   }
-  // 反例:有這一天、型號數字、下個月幾號(指哪天不在這裡猜)
+  // 反例:有這一天、型號數字、下個月有的那一天
   for (const t of ['鮮奶 30號到期', '濾芯 20991350', '鮮奶 下個月 31號到期', '5號電池']) {
     assert.equal(HK.parseBulk(t, '2027-04-10').dateProblems.length, 0, t);
     assert.equal(HK.parseBulk(t, '2027-04-10').items.length, 1, t);
@@ -2479,8 +2479,8 @@ test('一次新增:本月幾日、國字月日', () => {
   ]) assert.deepStrictEqual(read(line), [name, date, false], line);
   assert.strictEqual(HK.parseBulk('鮮奶 本月20日 x2', '2026-12-14').items[0].quantity, 2);
   assert.deepStrictEqual(HK.parseBulk('蛋 本月31日', '2026-11-14').dateProblems, [{ raw: '蛋 本月31日', why: 'day' }]);
-  // 反例:品名裡的國字日期、下個月、只寫幾號
-  for (const line of ['三月一號米', '鮮奶 下個月5號', '鮮奶 二十號', '十全十美']) assert.strictEqual(read(line)[0], line, line);
+  // 反例:品名裡的國字日期、只寫下個月、只寫幾號
+  for (const line of ['三月一號米', '鮮奶 下個月', '鮮奶 二十號', '十全十美']) assert.strictEqual(read(line)[0], line, line);
 });
 
 test('品名分類:芥蘭、麵腸', () => {
@@ -2548,4 +2548,25 @@ test('開頭的溫層詞、購物清單逗號隔開的數量與溫層，不會�
   assert.deepStrictEqual(shop('冰箱、燈泡').map(x => x[0]), ['冰箱', '燈泡']);
   assert.deepStrictEqual(shop('鮮奶2瓶,3盒').length, 2);
   assert.deepStrictEqual(shop('維他命B12,2瓶'), [['維他命B12', 2, '']]);
+});
+
+test('一次新增:下個月幾號是下一個月的那天', () => {
+  const read = (line, today = '2026-12-14') => HK.parseBulk(line, today).items.map(i => [i.name, i.expiry, !!i.estimated])[0];
+  for (const [line, name, date] of [
+    ['鮮奶 下個月5號', '鮮奶', '2027-01-05'], ['鮮奶 下月5日到期', '鮮奶', '2027-01-05'], ['鮮奶到下個月5號', '鮮奶', '2027-01-05'],
+    ['鮮奶 效期 下個月 5號前', '鮮奶', '2027-01-05'], ['罐頭 下個月二十號', '罐頭', '2027-01-20'],
+  ]) assert.deepStrictEqual(read(line), [name, date, false], line);
+  assert.strictEqual(read('蛋 下個月5號', '2026-03-31')[1], '2026-04-05');
+  assert.deepStrictEqual(HK.parseBulk('蛋 下個月31號', '2027-01-15').dateProblems, [{ raw: '蛋 下個月31號', why: 'day' }]);
+  assert.strictEqual(read('鮮奶 下下個月5號')[2], true);
+});
+
+test('數量後面直接接溫層詞:分得出品名、數量、位置', () => {
+  const bulk = line => HK.parseBulk(line, '2026-12-14').items.map(i => [i.name, i.quantity, i.location]);
+  assert.deepStrictEqual(bulk('水餃2包冷凍'), [['水餃', 2, '冷凍']]);
+  assert.deepStrictEqual(bulk('鮮奶兩瓶冷藏 12/20'), [['鮮奶', 2, '冷藏']]);
+  assert.deepStrictEqual(bulk('水餃2包冷凍、鮮奶1瓶冰箱'), [['水餃', 2, '冷凍'], ['鮮奶', 1, '冷藏']]);
+  assert.deepStrictEqual(HK.parseShopInput('水餃2包冷凍'), [{ name: '水餃', quantity: 2, location: '冷凍', placed: true }]);
+  // 位置詞後面還有字是品名的一部分
+  assert.strictEqual(HK.parseShopInput('2包冷凍食品')[0].location, undefined);
 });
