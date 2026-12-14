@@ -851,7 +851,7 @@
   }
   function scanPrompt(today) {
     return `你是家庭物品到期管理的助手。圖片是食品、藥品或日用品的包裝照片。請讀出資訊,只回傳一個 JSON 物件,不要其他文字:
-{"name": 品名(繁體中文,最多 20 字,不含品牌廣告詞), "category": 從 ${CATEGORIES.join('、')} 擇一, "location": 建議存放位置,從 ${LOCATIONS.map(l => l.name).join('、')} 擇一, "expiry": 包裝上印的有效日期/保存期限,格式 YYYY-MM-DD,看不到就填 null, "mfg": 製造日期 YYYY-MM-DD 或 null, "quantity": 圖中同樣的商品數量(整數,預設 1)}
+{"name": 品名(繁體中文,最多 20 字,不含品牌廣告詞), "category": 從 ${CATEGORIES.join('、')} 擇一, "location": 建議存放位置,從 ${LOCATIONS.map(l => l.name).join('、')} 擇一, "expiry": 包裝上印的有效日期/保存期限,格式 YYYY-MM-DD,看不到就填 null, "mfg": 製造日期 YYYY-MM-DD 或 null, "keep": 包裝只印保存期限長度(例如「6個月」「2年」,不含開封後的天數)時原樣填入,否則 null, "quantity": 圖中同樣的商品數量(整數,預設 1)}
 今天是 ${today}。民國年請換算成西元;只有年月時取該月最後一天。看不清楚的欄位填 null,不要猜測日期。`;
   }
   // history:以前的物品。看不到日期時的估算和手動新增一致(上次保存天數 > 品名專屬天數 > 類別)
@@ -866,6 +866,9 @@
     const okDay = v => { const d = typeof v === 'string' ? looseDate(v) : null; return parseDay(d) !== null ? d : null; };
     let expiry = okDay(raw.expiry), mfg = okDay(raw.mfg);
     if (mfg && expiry && mfg > expiry) mfg = null;
+    // 只印製造日期和保存期限長度:到期日由這裡算,不讓模型自己推
+    const keep = typeof raw.keep === 'string' ? new RegExp(`^${SHELF_LEN}$`).exec(raw.keep.trim()) : null;
+    if (!expiry && keep && mfg && mfg <= today) expiry = shelfEnd(keep[1], keep[2], mfg);
     let estimated = false;
     if (!expiry) { expiry = estimateExpiry(name, category, loc, today, history); estimated = true; }
     const l = LOCATIONS.find(x => x.name === loc);
@@ -876,7 +879,7 @@
   function scanMultiPrompt(today, { receipt = false } = {}) {
     const extra = receipt ? `\n這張是購物收據:只列需要管理保存期限的食品、藥品、日用品;略過價格、金額、折扣、稅額、塑膠袋、會員、贈品與非商品的行;把縮寫還原成常見品名(例如「無糖豆漿1L」→ 無糖豆漿);收據上沒有有效日期,expiry 一律填 null,mfg 也填 null。` : '';
     return `你是家庭物品到期管理的助手。圖片裡有多件食品、藥品或日用品(可能是購物戰利品、冰箱內部或收據)。請列出看得出來的每一項,只回傳一個 JSON 陣列,不要其他文字,最多 15 項:
-[{"name": 品名(繁體中文,最多 20 字), "category": 從 ${CATEGORIES.join('、')} 擇一, "location": 建議存放位置,從 ${LOCATIONS.map(l => l.name).join('、')} 擇一, "expiry": 包裝上清楚可見的有效日期 YYYY-MM-DD,看不到就填 null, "mfg": 包裝上清楚可見的製造日期 YYYY-MM-DD,看不到就填 null, "quantity": 整數,預設 1}]
+[{"name": 品名(繁體中文,最多 20 字), "category": 從 ${CATEGORIES.join('、')} 擇一, "location": 建議存放位置,從 ${LOCATIONS.map(l => l.name).join('、')} 擇一, "expiry": 包裝上清楚可見的有效日期 YYYY-MM-DD,看不到就填 null, "mfg": 包裝上清楚可見的製造日期 YYYY-MM-DD,看不到就填 null, "keep": 包裝只印保存期限長度(例如「6個月」,不含開封後的天數)時原樣填入,否則 null, "quantity": 整數,預設 1}]
 今天是 ${today}。民國年請換算成西元;不要猜測日期;同樣的商品合併成一項並填數量。${extra}`;
   }
   function parseScanMulti(raw, today, history = []) {
@@ -1455,6 +1458,37 @@
     const date = bulkDate(year, m[3], m[4], today);
     return date ? { name, date } : null;
   }
+  // 包裝上只印保存期限的長度(「製造日期 2026/11/1 保存期限6個月」)。一定要有「保存/賞味」字樣;
+  // 「開封後冷藏保存7天」前面不是空格,不會比到(那是開封後的天數)
+  const SHELF_WORDS = '(?:保存期限|保存期間|保存天數|保存期|賞味期限|賞味期間)';
+  const SHELF_LEN = '(\\d{1,3}|半|[一二兩三四五六七八九十]{1,3})\\s*(天|週|周|個星期|個禮拜|個月|年)';
+  const SHELF_BODY = `${SHELF_WORDS}\\s*(?:為|:|\\uff1a)?\\s*${SHELF_LEN}`;
+  const SHELF_SPAN = new RegExp(`(?<![^\\s(\\uff08])${SHELF_BODY}(?![^\\s)\\uff09])`);
+  const SHELF_ONLY = new RegExp(`^[(\\uff08]?\\s*${SHELF_BODY}\\s*[)\\uff09]?$`);
+  // from 起算的到期日;長度不合理回傳 null
+  function shelfEnd(n, unit, from) {
+    if (unit === '天') { const k = cnNumber(n); return k >= 1 ? addDays(from, k) : null; }
+    return spanDate(n, unit.replace(/^個(?=星期|禮拜)/, ''), from);
+  }
+  function takeShelf(line) {
+    const m = SHELF_SPAN.exec(line);
+    if (!m || shelfEnd(m[1], m[2], '2000-01-01') === null) return { span: null, line };
+    return { span: [m[1], m[2]], line: `${line.slice(0, m.index)} ${line.slice(m.index + m[0].length)}`.replace(/[(（]\s*[)）]/g, ' ').replace(/\s+/g, ' ').trim() };
+  }
+
+  // 一行打了好幾組「品名 日期」(「牛奶 12/20 雞蛋 12/30」):拆開,不然前一組會黏進品名。
+  // 整行都是這個形狀才拆;品名位置出現日期標籤、位置詞就不拆
+  const PAIR_DATE = '(?:(?:20\\d{2}|1\\d{2})[-/.])?\\d{1,2}(?:[/.]\\d{1,2}|月\\d{1,2}[日號]?)';
+  const PAIR_QTY = '(?:\\s*[x×*X]\\s*\\d{1,2}|\\s+\\d{1,2}[瓶盒包袋罐顆個條])?';
+  const PAIR = `[^\\d\\s]*[\\u4e00-\\u9fff][^\\d\\s]*${PAIR_QTY}\\s+${PAIR_DATE}${PAIR_QTY}`;
+  const PAIRS = new RegExp(`^${PAIR}(?:\\s+${PAIR})+$`);
+  const NOT_PAIR_NAME = /^(?:製造|生產|出廠|購|買|開封|有效|保存|賞味|效期|期限|到期|過期|至|到|exp)|^(?:放)?(?:冷藏|冷凍|常溫|冰箱|櫥櫃|櫃子|藥櫃|藥箱)|(?:日期|期限|效期|到期|製造|購買|購入|開封|買的?)$/i;
+  function splitPairs(line) {
+    if (!PAIRS.test(line)) return [line];
+    const found = line.match(new RegExp(PAIR, 'g'));
+    return found.some(x => NOT_PAIR_NAME.test(x.split(/\s+/)[0])) ? [line] : found;
+  }
+
   // 「製造日期 12/1」「12/3 買的」不是到期日:分開記成製造日期、購買日。
   // 「製造」「購買」這類短詞要和品名隔開(「日本製造」是品名)
   const ANY_DATE = '(?:(?:(?:民國)?(?:20\\d{2}|1\\d{2})[-/.年])?(?<!\\d)\\d{1,2}[-/.月]\\d{1,2}[日號]?(?:[-/.]20\\d{2})?|(?<!\\d)20\\d{6}|(?<!\\d)\\d{1,2}[-/.]20\\d{2})(?![\\d/.-])';
@@ -1515,6 +1549,8 @@
     const out = [];
     for (const line of paired) {
       const m = DATE_LINE.exec(line), prev = out[out.length - 1];
+      // 「保存期限 6個月」自己一行:接在上一個單一品項後面
+      if (SHELF_ONLY.test(line) && prev && !/\u0001$/.test(prev) && !/[,\uff0c\u3001;\uff1b]/.test(prev) && !SHELF_SPAN.test(prev)) { out[out.length - 1] = `${prev} ${line.replace(/^[(\uff08]\s*|\s*[)\uff09]$/g, '')}`; continue; }
       // 上一行要是單一品項:空行、另一個日期行、一行多樣(不知道是誰的日期)都不接
       if (m && prev && !/\u0001$/.test(prev) && !DATE_LINE.test(prev) && !LABEL_END.test(prev) && !/[,\uff0c\u3001;\uff1b]/.test(prev) && fitsItem(prev, line, m, today)) out[out.length - 1] = `${prev} ${line}`;
       else out.push(line);
@@ -1602,7 +1638,7 @@
       const mark = PLACE_MARK.exec(line);
       if (mark && !mark[2]) { section = mark[1]; continue; }
       const place = mark ? mark[1] : section;
-      for (const raw of (mark ? mark[2] : line).replace(/^[ \t]*\d{1,2}[、）．](?!\d)/, '').split(/[\n\r,，、;；]+|(?<=[瓶盒包袋罐顆個條片組入把支根串束塊打]|[x×]\s?\d{1,2})\s*(?:跟|和|與|及|還有|以及)\s*(?=[^\s\d])/)) for (const one of splitCounted(raw.trim())) parts.push({ raw: one, place });
+      for (const raw of (mark ? mark[2] : line).replace(/^[ \t]*\d{1,2}[、）．](?!\d)/, '').split(/[\n\r,，、;；]+|(?<=[瓶盒包袋罐顆個條片組入把支根串束塊打]|[x×]\s?\d{1,2})\s*(?:跟|和|與|及|還有|以及)\s*(?=[^\s\d])/)) for (const pair of splitPairs(raw.trim())) for (const one of splitCounted(pair)) parts.push({ raw: one, place });
     }
     for (let { raw, place } of parts) {
       raw = raw.replace(/^[\s\-•*·●]*\d+[.)](?!\d)\s*/, '').replace(/^[\s\-•*·●]+/, '').trim(); if (!raw) continue;
@@ -1611,7 +1647,7 @@
       const lm = name.match(new RegExp(`\\s*[@\uff20]\\s*(${LOC_WORD})\\s*`));
       if (lm) { forceLoc = locName(lm[1]); name = (name.slice(0, lm.index) + ' ' + name.slice(lm.index + lm[0].length)).trim(); }
       // 沒打 @ 但單獨隔開寫了位置(「豆腐 12/3 冷凍」):當作指定位置,否則日期會跟著黏在品名裡
-      const word = !lm && name.match(new RegExp(`\\s+(${LOC_WORD})(?=\\s|$)`));
+      const word = !lm && name.match(new RegExp(`\\s+\u653e?(${LOC_WORD})(?=\\s|$)`));
       if (word) { forceLoc = locName(word[1]); name = (name.slice(0, word.index) + name.slice(word.index + word[0].length)).trim(); }
       // 分享來的清單裡標「估算」的日期,貼回後仍標估算(寫在行裡,沒加入而留下的行也不會弄丟)
       const est = /\s\u4f30\u7b97(?=\s|$)/.test(name);
@@ -1619,7 +1655,8 @@
       const made = takePast(name, MFG_DATE, today);
       let bought = takePast(made.line, BUY_DATE, today);
       if (!bought.date) bought = takeAgo(bought.line, today);
-      name = bought.line;
+      const shelf = takeShelf(bought.line);
+      name = shelf.line;
       name = name.replace(/(?<=[\d\u865f\u65e5])\s*[\u4ee5\u4e4b]\u524d(?=\s|$)/, ' \u524d').replace(/(?<=\u9031[\u4e00-\u516d\u65e5\u5929\u672b])\s*(?:[\u4ee5\u4e4b])?\u524d(?:\s*(?:\u8981|\u5f97)?(?:\u559d|\u5403|\u7528)\u5b8c)?(?=\s|$)/, ''); // 「12/20以前」當「12/20前」;「週五前」當「週五」
       name = name.replace(/(?<=[\d\u865f\u65e5])\s*(?:\u4e4b?\u524d)?\s*(?:\u8981|\u5f97)?(?:\u559d|\u5403|\u7528)\u5b8c$/, ' \u524d').trim(); // 「12/20前喝完」當「12/20前」
       // 包裝上的「請於12/20前食用」「2026.12.20前飲用完畢」
@@ -1649,8 +1686,14 @@
       }
       name = name.trim().replace(/(?<=[^\d\s])\s*[:\uff1a]$/, '');
       if (!name || /[\d]\s*[\/.\-:]\s*$|[\/.\-:]$/.test(name) || name.length > 40 || !(qty >= 1 && qty <= 99)) { skip(raw); continue; }
+      // 只寫保存期限長度:有製造日期就推得出到期日;沒有只能從購買日起算,仍標估算。明寫的到期日優先
+      let fromShelf = null;
+      if (shelf.span && !given) {
+        const end = shelfEnd(shelf.span[0], shelf.span[1], made.date || bought.date || today);
+        if (made.date) given = end; else fromShelf = end;
+      }
       // 同名但到期日或指定的存放位置不同,是兩批東西,分開記(併在一起會弄丟其中一個日期)
-      const key = [name.replace(/\s+/g, '').toLowerCase(), given || '', forceLoc || place, made.date || '', bought.date || ''].join('|'), prev = map.get(key);
+      const key = [name.replace(/\s+/g, '').toLowerCase(), given || '', forceLoc || place, made.date || '', bought.date || '', fromShelf || ''].join('|'), prev = map.get(key);
       if (prev) { prev.quantity = Math.min(99, prev.quantity + qty); if (est) prev.estimated = true; continue; }
       if (map.size >= BULK_MAX) { over.push(keep(raw, place)); continue; }
       const past = recallItem(history, name, today), hint = hints[nameKey(name)];
@@ -1661,9 +1704,9 @@
       if (want && want !== g.location) g = { category: g.category, location: want };
       const loc = LOCATIONS.find(l => l.name === g.location);
       const purchase = bought.date || today;
-      const exp = given || estimateExpiry(name, g.category, g.location, purchase, history);
+      const exp = given || fromShelf || estimateExpiry(name, g.category, g.location, purchase, history);
       const r = makeItem({ name, category: g.category, location: g.location, quantity: qty, purchase, mfg: made.date && !(given && made.date > given) ? made.date : null, expiry: exp, estimated: !given || est, tempC: loc && loc.tempC !== null ? loc.tempC : '' }, today);
-      if (r.item) { map.set(key, r.item); if (!guessed && !given) unknown.add(r.item.id); } else skip(raw);
+      if (r.item) { map.set(key, r.item); if (!guessed && !given && !fromShelf) unknown.add(r.item.id); } else skip(raw);
     }
     // unknown:認不出類別又沒寫日期的 id,到期日只是通用估算,介面要特別提醒
     // left:沒加入的內容,可原樣放回文字框。略過的行之間空一行,免得單獨的日期行被接到上一行

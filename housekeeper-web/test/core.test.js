@@ -2487,3 +2487,35 @@ test('品名分類:芥蘭、麵腸', () => {
   assert.strictEqual(HK.guessCategory('芥蘭').category, '蔬菜');
   assert.strictEqual(HK.guessCategory('麵腸').category, '蔬菜');
 });
+
+test('保存期限長度:有製造日期就推出到期日,沒有則從購買日起算並標估算', () => {
+  const day = '2026-12-14';
+  const one = t => HK.parseBulk(t, day).items[0];
+  for (const t of ['泡麵 製造日期 2026/11/1 保存期限6個月', '泡麵\n製造日期:2026.11.01\n保存期限:6個月', '泡麵 製造 11/1 (賞味期限 半年)']) {
+    const i = one(t);
+    assert.deepStrictEqual([i.name, i.mfg, i.expiry, i.estimated], ['泡麵', '2026-11-01', '2027-05-01', false], t);
+  }
+  const n = one('餅乾 保存期限90天');
+  assert.deepStrictEqual([n.name, n.expiry, n.estimated], ['餅乾', '2027-03-14', true]);
+  assert.strictEqual(one('餅乾 保存期限6個月 2027/1/5').expiry, '2027-01-05');
+  assert.strictEqual(one('果醬 開封後冷藏保存7天').estimated, true);
+  assert.strictEqual(one('餅乾 保存期限12月20日').expiry, '2026-12-20');
+});
+
+test('一行多組品名日期拆開;放冷凍', () => {
+  const day = '2026-12-14';
+  const got = t => HK.parseBulk(t, day).items.map(i => [i.name, i.quantity, i.expiry]);
+  assert.deepStrictEqual(got('牛奶 12/20 雞蛋 12/30'), [['牛奶', 1, '2026-12-20'], ['雞蛋', 1, '2026-12-30']]);
+  assert.deepStrictEqual(got('鮮奶x2 12月20日 吐司 12/18'), [['鮮奶', 2, '2026-12-20'], ['吐司', 1, '2026-12-18']]);
+  assert.strictEqual(got('牛奶 製造 12/1 到期 12/20').length, 1);
+  assert.notStrictEqual(got('鮮奶 12/20 冷藏 12/21').length, 2);
+  const fish = HK.parseBulk('鮭魚 放冷凍', day).items[0];
+  assert.deepStrictEqual([fish.name, fish.location], ['鮭魚', '冷凍']);
+});
+
+test('拍照辨識:只讀到製造日期和保存期限長度時推算到期日', () => {
+  const r = HK.parseScan({ name: '泡麵', expiry: null, mfg: '2026-11-01', keep: '6個月' }, '2026-12-14');
+  assert.deepStrictEqual([r.expiry, r.estimated, r.readDate], ['2027-05-01', false, true]);
+  assert.strictEqual(HK.parseScan({ name: '泡麵', keep: '6個月' }, '2026-12-14').estimated, true);
+  assert.match(HK.scanPrompt('2026-12-14'), /keep/);
+});
