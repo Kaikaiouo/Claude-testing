@@ -1182,6 +1182,7 @@
     ['水果', '冷藏', ['牛油果', '酪梨', '火龍果', '雞蛋果', '榴槤', '山竹', '葡萄柚', '龍眼']],
     ['調味料', '常溫', ['豬油', '牛油', '雞粉', '雞精', '花生油', '沙拉油', '苦茶油', '魚露', '蠔油', '蝦醬', '豆瓣', '牛肉醬', '雞湯塊']],
     ['其他', '冷凍', ['水餃', '餛飩', '湯圓', '冰淇淋', '冰棒', '雪糕', '元宵', '冷凍食品', '鍋貼']],
+    ['蔬菜', '冷藏', ['麵腸'], 3],
     ['蔬菜', '冷藏', ['豆腐', '豆干', '豆乾', '豆皮', '豆包'], 5],
     ['其他', '冷藏', ['鮮麵', '生麵', '油麵', '麵條', '餃子皮', '餛飩皮', '春捲皮', '潤餅皮', '年糕', '粿'], 5],
     ['其他', '冷藏', ['納豆'], 14],
@@ -1201,7 +1202,7 @@
     ['肉類', '冷藏', ['雞', '豬', '牛排', '羊', '鴨', '排骨', '肉片', '肉絲', '里肌', '蹄膀'], 3],
     ['水果', '冷藏', ['草莓', '藍莓', '葡萄', '荔枝', '桑葚', '桑椹'], 5],
     ['蔬菜', '冷藏', ['高麗菜', '白菜', '蘿蔔', '馬鈴薯', '洋蔥', '南瓜', '地瓜', '玉米', '花椰'], 10],
-    ['蔬菜', '冷藏', ['青江菜', '菠菜', '空心菜', '小白菜', '萵苣', '生菜', '芹菜', '韭菜', '韭黃', '芥藍', '豆苗', '山蘇', '芝麻葉', '豆芽', '茼蒿', '大陸妹', '水蓮', '川七', '苜蓿芽', '菜'], 4],
+    ['蔬菜', '冷藏', ['青江菜', '菠菜', '空心菜', '小白菜', '萵苣', '生菜', '芹菜', '韭菜', '韭黃', '芥藍', '芥蘭', '豆苗', '山蘇', '芝麻葉', '豆芽', '茼蒿', '大陸妹', '水蓮', '川七', '苜蓿芽', '菜'], 4],
     ['乳製品', '冷藏', ['牛奶', '鮮奶', '優格', '優酪', '起司', '乳酪', '奶油', '鮮奶油', '保久乳', '布丁']],
     ['肉類', '冷藏', ['雞', '豬', '牛', '羊', '鴨', '肉', '排骨', '火腿', '香腸', '培根', '熱狗', '臘腸', '魚', '蝦', '蟹', '花枝', '透抽', '蛤', '海鮮', '鮭']],
     ['水果', '冷藏', ['文旦', '蘋果', '香蕉', '葡萄', '芭樂', '柳丁', '柳橙', '橘', '柑', '西瓜', '木瓜', '芒果', '鳳梨', '草莓', '藍莓', '奇異果', '檸檬', '梨', '桃', '李', '柚', '荔枝', '蓮霧', '百香果', '棗子', '蜜棗', '枇杷', '金桔', '雪蓮果', '釋迦', '柿子', '哈密瓜', '香瓜', '水果']],
@@ -1356,6 +1357,8 @@
   const SAYS_EXPIRY = new RegExp(`${DATE_LABEL}|(?:前|止|到期|過期)\\s*[)\\uff09】]?$`, 'i');
   function noSuchDay(text, today) {
     if (parseDay(today) === null) return false;
+    const tm = DATE_THIS.exec(text);
+    if (tm) return !thisMonth(tm[2], today);
     const c = DATE_CAL.exec(text);
     if (c) return !!(c[4] || c[5]) && !calDate(c[2], c[3], c[4] || c[5], c[6], today);
     const s = DATE_SOLID.exec(text);
@@ -1384,7 +1387,23 @@
     }
     return [y - 1, y, y + 1].map(yy => monthEnd(yy, mo)).find(d => daysLeft(d, today) >= -30) || null;
   }
+  // 「本月20日」「這個月20號到期」:寫明是本月,過了就照實顯示過期。「下個月 5號」仍不讀
+  const DATE_THIS = new RegExp(`^(.*?)(?:\\s+(?:\u5230|\u81f3)?|(?<![\\s\u7c3d\u5831\u5468])\u5230|${DATE_LABEL}\\s*(?:\u5230|\u81f3)?\\s*[:\\uff1a]?)\\s*(?:\u672c|\u9019\u500b|\u9019)\u6708\\s*(\\d{1,2})[\u65e5\u865f]\\s*(?:(?:\u4e4b|\u4ee5)?\u524d|\u6b62|\u5230\u671f|\u904e\u671f)?$`, 'i');
+  const thisMonth = (d, today) => { const s = `${today.slice(0, 8)}${pad(+d)}`; return parseDay(s) !== null ? s : null; };
+  // 語音輸入常打成國字:「十二月二十日」「本月二十號」「二十號到期」換成數字,後面照一般日期讀。
+  // 要有「日/號」而且寫在一段的結尾,品名裡的「三月一號米」不動
+  const CN_DAY = '(\u4e09\u5341\u4e00?|\u4e8c?\u5341[\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d]?|[\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d])';
+  const CN_MONTH_DAY = new RegExp(`(\u5341[\u4e00\u4e8c]?|[\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d])\u6708${CN_DAY}([\u65e5\u865f])(?=$|[\\s,\\uff0c\u3001;\\uff1b)\\uff09@]|\u5230\u671f|\u904e\u671f|\u524d|\u6b62)`, 'gm');
+  const CN_DAY_ONLY = new RegExp(`(?<=(?:\u672c|\u9019\u500b|\u9019)\u6708|\\s)${CN_DAY}([\u65e5\u865f])(?=\\s*(?:\u5230\u671f|\u904e\u671f))|(?<=(?:\u672c|\u9019\u500b|\u9019)\u6708)${CN_DAY}([\u65e5\u865f])`, 'g');
+  const cnDates = text => text
+    .replace(CN_MONTH_DAY, (_, m, d, unit) => `${cnNumber(m)}\u6708${cnNumber(d)}${unit}`)
+    .replace(CN_DAY_ONLY, (_, d1, u1, d2, u2) => `${cnNumber(d1 || d2)}${u1 || u2}`);
   function splitDate(text, today) {
+    const tm = DATE_THIS.exec(text);
+    if (tm) {
+      const name = stripLabel(tm[1]), date = parseDay(today) === null ? null : thisMonth(tm[2], today);
+      return name && date ? { name, date } : null;
+    }
     const cal = DATE_CAL.exec(text);
     if (cal) {
       const name = stripLabel(cal[1]); if (!name || parseDay(today) === null) return null;
@@ -1579,7 +1598,7 @@
     const skip = raw => { skipped.push(raw); held.push(keep(raw, at)); };
     const badDate = (raw, why) => { skip(raw); dateProblems.push({ raw, why }); };
     let section = '';
-    for (const line of joinDateLines(markPlaces(listLines(dropWeekday(halfWidth(text), today), true)), today)) {
+    for (const line of joinDateLines(markPlaces(listLines(dropWeekday(cnDates(halfWidth(text)), today), true)), today)) {
       const mark = PLACE_MARK.exec(line);
       if (mark && !mark[2]) { section = mark[1]; continue; }
       const place = mark ? mark[1] : section;

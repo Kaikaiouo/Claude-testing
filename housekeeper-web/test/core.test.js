@@ -2468,3 +2468,22 @@ test('一次新增:明年幾月幾日、幾月底、包裝上的「前食用」'
   for (const line of ['明年3月曆', '滿12月底片', '鮮奶 上月底', '蛋 13月底']) assert.strictEqual(read(line)[2], true, line);
   assert.strictEqual(read('蛋 明年2月30日'), undefined);
 });
+
+test('一次新增:本月幾日、國字月日', () => {
+  const read = (line, today = '2026-12-14') => HK.parseBulk(line, today).items.map(i => [i.name, i.expiry, !!i.estimated])[0];
+  for (const [line, name, date] of [
+    ['鮮奶 本月20日', '鮮奶', '2026-12-20'], ['鮮奶 這個月20號到期', '鮮奶', '2026-12-20'], ['鮮奶到本月20日', '鮮奶', '2026-12-20'],
+    ['鮮奶 效期:本月20日', '鮮奶', '2026-12-20'], ['蛋 本月1日', '蛋', '2026-12-01'], ['鮮奶 本月二十日前', '鮮奶', '2026-12-20'],
+    ['鮮奶 十二月二十日', '鮮奶', '2026-12-20'], ['蛋 一月五號到期', '蛋', '2027-01-05'], ['罐頭 十二月三十一日', '罐頭', '2026-12-31'],
+    ['鮮奶 二十號到期', '鮮奶', '2026-12-20'],
+  ]) assert.deepStrictEqual(read(line), [name, date, false], line);
+  assert.strictEqual(HK.parseBulk('鮮奶 本月20日 x2', '2026-12-14').items[0].quantity, 2);
+  assert.deepStrictEqual(HK.parseBulk('蛋 本月31日', '2026-11-14').dateProblems, [{ raw: '蛋 本月31日', why: 'day' }]);
+  // 反例:品名裡的國字日期、下個月、只寫幾號
+  for (const line of ['三月一號米', '鮮奶 下個月5號', '鮮奶 二十號', '十全十美']) assert.strictEqual(read(line)[0], line, line);
+});
+
+test('品名分類:芥蘭、麵腸', () => {
+  assert.strictEqual(HK.guessCategory('芥蘭').category, '蔬菜');
+  assert.strictEqual(HK.guessCategory('麵腸').category, '蔬菜');
+});
