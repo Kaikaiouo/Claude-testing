@@ -505,7 +505,7 @@
   // 記成 \u0001位置\u0001 的記號(位置空白=段落結束);單獨一行的位置詞,後面沒有東西就仍當品名(可能是要買冰箱)
   const PLACE = '(冷藏室|冷凍庫|冷凍室|冷藏|冷凍|冰箱|常溫|櫥櫃|櫃子|藥櫃|藥箱)\u5340?';
   const PLACE_HEAD = new RegExp(`^\\s*(?:[\\u3010\\[(\\uff08]\\s*${PLACE}\\s*[\\u3011\\])\\uff09]\\s*[:\\uff1a]?|${PLACE}\\s*([:\\uff1a])?)\\s*$`);
-  const PLACE_LEAD = new RegExp(`^\\s*(?:\\u3010\\s*${PLACE}\\s*\\u3011\\s*[:\\uff1a]?|${PLACE}\\s*[:\\uff1a])\\s*(?=\\S)`);
+  const PLACE_LEAD = new RegExp(`^\\s*(?:\\u3010\\s*${PLACE}\\s*\\u3011\\s*[:\\uff1a]?|${PLACE}\\s*[:\\uff1a]|(冷藏室|冷凍庫|冷凍室|冷藏|冷凍|常溫)\\s*[,\\uff0c\\u3001;\\uff1b])\\s*(?=\\S)`);
   const PLACE_MARK = /^\u0001([^\u0001]*)\u0001(.*)$/;
   function markPlaces(lines) {
     let open = false, used = false;
@@ -513,7 +513,7 @@
       const head = PLACE_HEAD.exec(line);
       if (head && (!/^\s*[^:\uff1a\u3010\[(\uff08]+$/.test(line) || (lines[i + 1] || '').trim())) { open = true; used = false; return `\u0001${head[1] || head[2]}\u0001`; }
       const lead = PLACE_LEAD.exec(line);
-      if (lead) { used = true; return `\u0001${lead[1] || lead[2]}\u0001${line.slice(lead[0].length)}`; }
+      if (lead) { used = true; return `\u0001${lead[1] || lead[2] || lead[3]}\u0001${line.slice(lead[0].length)}`; }
       if (line.trim()) { used = true; return line; }
       if (open && used) { open = false; return '\u0001\u0001'; }
       return line;
@@ -573,8 +573,7 @@
   // 認不準的整段當品名、數量 1,不丟掉使用者打的字
   function parseShopInput(text) {
     const out = [];
-    for (let raw of pasteToLine(text).split(/[,\uff0c\u3001;\uff1b]+/).flatMap(x => splitCounted(halfWidth(x).trim()))) {
-      raw = raw.trim(); if (!raw) continue;
+    for (let raw of joinShopTraits(pasteToLine(text).split(/[,\uff0c\u3001;\uff1b]+/).flatMap(x => splitCounted(halfWidth(x).trim())))) {
       const full = normalizeCount(halfWidth(raw).trim());
       // 「鮮奶2瓶 冷藏」：位置詞不算品名，另外記成存放位置（清單列上看得到）
       const tail = new RegExp(`\\s+(?:[@＠]\\s*)?(${LOC_WORD})$`).exec(full);
@@ -589,7 +588,29 @@
     return out.slice(0, 50);
   }
 
-  // 回傳新陣列;同名(忽略大小寫)且尚未買的項目合併數量(上限 99)
+  // 「鮮奶，2瓶，冷藏」：只有數量或溫層的片段是在講前一樣。冰箱、櫃子單獨出現可能是要買的東西，不併
+  function joinShopTraits(pieces) {
+    const count = new RegExp(`^(?:[x\u00d7*X]\\s*\\d{1,2}|(?:\\d{1,2}|${CN_NUM})\\s*${END_MEASURE})$`);
+    // 前一樣已經寫了數量就不併
+    const counted = new RegExp(`(?:[x\\u00d7*X]\\s*\\d+|\\s\\d{1,2}|(?:\\d|${CN_NUM})\\s*${END_MEASURE})(?:\\s+\\S*[冷常][藏凍溫])?$`);
+    const place = /^(?:[@\uff20]\s*)?\u653e?(冷藏室|冷凍庫|冷凍室|冷藏|冷凍|常溫)$/;
+    const out = [];
+    for (const piece of pieces) {
+      const raw = piece.trim(); if (!raw) continue;
+      const prev = out[out.length - 1], loc = place.exec(raw);
+      if (prev && !prev.loc && loc) prev.loc = loc[1];
+      else if (prev && !prev.count && count.test(raw) && !counted.test(prev.name)) prev.count = raw;
+      else out.push({ name: raw });
+    }
+    // 位置詞要放在最後面，數量才讀得到
+    return out.map(x => {
+      const tail = new RegExp(`\\s+(?:[@\uff20]\\s*)?(?:${LOC_WORD})$`).exec(x.name);
+      const name = tail ? x.name.slice(0, tail.index) : x.name;
+      return [name, x.count, tail ? tail[0].trim() : x.loc].filter(Boolean).join(' ');
+    });
+  }
+
+  // 回傳新陣列(忽略大小寫)且尚未買的項目合併數量(上限 99)
   function addShopping(list, f, now = Date.now()) {
     const it = makeShopItem(f, undefined, now); if (!it) return { list, added: null, merged: false };
     const k = s => s.replace(/\s+/g, '').toLowerCase(), key = k(it.name), hit = list.find(x => !x.bought && k(x.name) === key);

@@ -2534,3 +2534,18 @@ test('一次新增：逗號隔開的數量、位置、日期併回前一樣', ()
     assert.ok(!r.items.some(i => /12/.test(i.name)));
   }
 });
+
+test('開頭的溫層詞、購物清單逗號隔開的數量與溫層，不會變成另一樣東西', () => {
+  const bulk = s => HK.parseBulk(s, '2026-12-14').items.map(i => [i.name, i.quantity, i.location]);
+  assert.deepStrictEqual(bulk('冷凍，雞胸肉 2包、鮮奶'), [['雞胸肉', 2, '冷凍'], ['鮮奶', 1, '冷凍']]);
+  assert.deepStrictEqual(bulk('冷藏,鮮奶,2瓶\n吐司'), [['鮮奶', 2, '冷藏'], ['吐司', 1, '常溫']]);
+  const shop = s => HK.parseShopInput(s).map(i => [i.name, i.quantity, i.location || '']);
+  assert.deepStrictEqual(shop('冷藏,鮮奶'), [['鮮奶', 1, '']]);
+  assert.deepStrictEqual(shop('鮮奶，2瓶，冷藏'), [['鮮奶', 2, '冷藏']]);
+  assert.deepStrictEqual(shop('鮮奶,冷藏,兩瓶、蛋'), [['鮮奶', 2, '冷藏'], ['蛋', 1, '']]);
+  assert.deepStrictEqual(shop('鮮奶 冷藏,x2'), [['鮮奶', 2, '冷藏']]);
+  // 可能是要買的東西、或前面已經有數量：照舊各算一樣
+  assert.deepStrictEqual(shop('冰箱、燈泡').map(x => x[0]), ['冰箱', '燈泡']);
+  assert.deepStrictEqual(shop('鮮奶2瓶,3盒').length, 2);
+  assert.deepStrictEqual(shop('維他命B12,2瓶'), [['維他命B12', 2, '']]);
+});
