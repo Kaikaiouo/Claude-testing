@@ -1559,7 +1559,7 @@ test('批次新增：週、月、年後與月底、年底', () => {
 
 test('批次新增：像日期但沒讀成日期的寫法要提醒', () => {
   const text = line => HK.unreadDateText(HK.parseBulk(line, '2026-12-01').items, '2026-12-01');
-  for (const line of ['餅乾 下個月', '鮮奶 明年3月', '豆腐 下週']) assert.match(text(line), /沒有讀成到期日/, line);
+  for (const line of ['餅乾 下個月', '鮮奶 明年', '豆腐 下週']) assert.match(text(line), /沒有讀成到期日/, line);
   for (const line of ['電池 5號', '奶粉 6個月', '鮮奶 12/5', '雞蛋', '餅乾 下個月底']) assert.strictEqual(text(line), '', line);
 });
 
@@ -2453,4 +2453,18 @@ test('一次新增:「到」「效期到」接日期時不黏在品名裡', () =
   }
   assert.strictEqual(HK.guessCategory('綠豆椪').days, 14);
   assert.strictEqual(HK.guessCategory('鬆餅粉').location, '常溫');
+});
+
+test('一次新增:明年幾月幾日、幾月底、包裝上的「前食用」', () => {
+  const read = (line, today = '2026-12-14') => HK.parseBulk(line, today).items.map(i => [i.name, i.expiry, !!i.estimated])[0];
+  for (const [line, name, date] of [
+    ['罐頭 明年12/30', '罐頭', '2027-12-30'], ['罐頭 明年3月5日', '罐頭', '2027-03-05'], ['罐頭 明年3月', '罐頭', '2027-03-31'],
+    ['罐頭 明年6月底', '罐頭', '2027-06-30'], ['米 後年1月', '米', '2028-01-31'], ['蛋 今年12/31', '蛋', '2026-12-31'],
+    ['蛋 12月底', '蛋', '2026-12-31'], ['泡菜 3月底前吃完', '泡菜', '2027-03-31'], ['藥膏 效期:11月底', '藥膏', '2026-11-30'],
+    ['牛奶 請於12/20前食用', '牛奶', '2026-12-20'], ['牛奶 2026.12.20 前飲用完畢', '牛奶', '2026-12-20'],
+    ['豆漿12/18前喝完', '豆漿', '2026-12-18'], ['優格 建議在12月20日以前食用完畢', '優格', '2026-12-20'],
+  ]) assert.deepStrictEqual(read(line), [name, date, false], line);
+  // 反例:沒和品名隔開、沒有那一天或那個月、上月底
+  for (const line of ['明年3月曆', '滿12月底片', '鮮奶 上月底', '蛋 13月底']) assert.strictEqual(read(line)[2], true, line);
+  assert.strictEqual(read('蛋 明年2月30日'), undefined);
 });

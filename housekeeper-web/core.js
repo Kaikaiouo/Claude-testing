@@ -1356,6 +1356,8 @@
   const SAYS_EXPIRY = new RegExp(`${DATE_LABEL}|(?:前|止|到期|過期)\\s*[)\\uff09】]?$`, 'i');
   function noSuchDay(text, today) {
     if (parseDay(today) === null) return false;
+    const c = DATE_CAL.exec(text);
+    if (c) return !!(c[4] || c[5]) && !calDate(c[2], c[3], c[4] || c[5], c[6], today);
     const s = DATE_SOLID.exec(text);
     if (s) return +s[3] >= 1 && +s[3] <= 12 && !bulkDate(s[2], s[3], s[4], today);
     const t = DATE_TAIL.exec(text);
@@ -1370,7 +1372,25 @@
       return rows.length ? `${label}，沒有加入：${rows.slice(0, 3).map(p => p.raw).join('、')}${rows.length > 3 ? ` 等 ${rows.length} 行` : ''}` : '';
     }).filter(Boolean).join('\n');
   }
+  // 「明年3月5日」「明年12/30」「明年3月」「明年6月底」「12月底」:同樣要和品名隔開。
+  // 寫了今年/明年就照那一年;只寫「3月底」的年份推法和沒寫年份的月日相同
+  const DATE_CAL = new RegExp(`^(.*?)(?:\\s+(?:\u5230|\u81f3)?|${DATE_LABEL}\\s*[:\\uff1a]?\\s*)(?:(\u4eca\u5e74|\u660e\u5e74|\u5f8c\u5e74)\\s*(\\d{1,2})(?:\u6708(?:\u4efd)?(?:(\\d{1,2})[\u65e5\u865f]?|\u5e95)?|[/.](\\d{1,2})[\u65e5\u865f]?)|(\\d{1,2})\u6708\u5e95)\\s*(?:(?:\u4e4b|\u4ee5)?\u524d(?:\\s*(?:\u8981|\u5f97)?(?:\u559d|\u5403|\u7528)\u5b8c)?|\u6b62|\u5230\u671f|\u904e\u671f)?$`, 'i');
+  function calDate(yearWord, month, day, endMonth, today) {
+    const y = +today.slice(0, 4), mo = +(month || endMonth);
+    if (!(mo >= 1 && mo <= 12)) return null;
+    if (yearWord) {
+      const year = y + ['\u4eca\u5e74', '\u660e\u5e74', '\u5f8c\u5e74'].indexOf(yearWord);
+      return day ? bulkDate(year, mo, day, today) : monthEnd(year, mo);
+    }
+    return [y - 1, y, y + 1].map(yy => monthEnd(yy, mo)).find(d => daysLeft(d, today) >= -30) || null;
+  }
   function splitDate(text, today) {
+    const cal = DATE_CAL.exec(text);
+    if (cal) {
+      const name = stripLabel(cal[1]); if (!name || parseDay(today) === null) return null;
+      const date = calDate(cal[2], cal[3], cal[4] || cal[5], cal[6], today);
+      return date ? { name, date } : null;
+    }
     const rel = DATE_REL.exec(text);
     if (rel) {
       const name = stripLabel(rel[1]), fixed = { 今天: 0, 明天: 1, 後天: 2, 大後天: 3 }[rel[2]];
@@ -1583,6 +1603,9 @@
       name = bought.line;
       name = name.replace(/(?<=[\d\u865f\u65e5])\s*[\u4ee5\u4e4b]\u524d(?=\s|$)/, ' \u524d').replace(/(?<=\u9031[\u4e00-\u516d\u65e5\u5929\u672b])\s*(?:[\u4ee5\u4e4b])?\u524d(?:\s*(?:\u8981|\u5f97)?(?:\u559d|\u5403|\u7528)\u5b8c)?(?=\s|$)/, ''); // 「12/20以前」當「12/20前」;「週五前」當「週五」
       name = name.replace(/(?<=[\d\u865f\u65e5])\s*(?:\u4e4b?\u524d)?\s*(?:\u8981|\u5f97)?(?:\u559d|\u5403|\u7528)\u5b8c$/, ' \u524d').trim(); // 「12/20前喝完」當「12/20前」
+      // 包裝上的「請於12/20前食用」「2026.12.20前飲用完畢」
+      const eatBy = name.replace(/(?<=[\d\u865f\u65e5])\s*(?:\u4e4b|\u4ee5)?\u524d\s*(?:\u8acb)?(?:\u98df\u7528|\u98f2\u7528|\u4f7f\u7528|\u559d|\u5403|\u7528)(?:\u5b8c\u7562|\u5b8c)?$/, ' \u524d');
+      if (eatBy !== name) name = eatBy.replace(/(?:\u8acb|\u5efa\u8b70)?(?:\u65bc|\u5728)\s*(?=\d[\d\-/.\u5e74\u6708]*\d[\u865f\u65e5]? \u524d$)/, '');
       // 「月底前」「明天前」「3天後以前」「3天內」「2週內」「這週內」:最後期限當到期日(空格隔開才處理,免得切到品名)
       name = name.replace(/(\s(?:這個|這|本|下個|下)?月底|\s(?:今|明|20\d{2})?年底|\s(?:今天|明天|大後天|後天)|\s(?:\d{1,3}|[一二兩三四五六七八九十]{1,3})(?:天|週|周|個月)後)\s*(?:之前|以前|前)(?:\s*(?:要|得)?(?:喝|吃|用)完)?(?=\s|$)/, '$1');
       name = name.replace(/(\s(?:\d{1,3}|[一二兩三四五六七八九十]{1,3})(?:天|週|周|個月))\s*內(?:\s*(?:要|得)?(?:喝|吃|用)完)?(?=\s|$)/, '$1後').replace(/\s(?:這|本)(?:個)?(?:週|周|星期|禮拜)內(?:\s*(?:要|得)?(?:喝|吃|用)完)?(?=\s|$)/, ' 這週日');
