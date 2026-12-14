@@ -2519,3 +2519,18 @@ test('拍照辨識:只讀到製造日期和保存期限長度時推算到期日'
   assert.strictEqual(HK.parseScan({ name: '泡麵', keep: '6個月' }, '2026-12-14').estimated, true);
   assert.match(HK.scanPrompt('2026-12-14'), /keep/);
 });
+
+test('一次新增：逗號隔開的數量、位置、日期併回前一樣', () => {
+  const run = s => HK.parseBulk(s, '2026-12-15');
+  const brief = r => r.items.map(i => [i.name, i.quantity, i.expiry, i.location]);
+  assert.deepStrictEqual(brief(run('鮮奶\uff0c2瓶\uff0c冷藏\uff0c12/20到期')), [['鮮奶', 2, '2026-12-20', '冷藏']]);
+  assert.deepStrictEqual(brief(run('鮮奶,有效期限 12/20')), [['鮮奶', 1, '2026-12-20', '冷藏']]);
+  assert.deepStrictEqual(brief(run('鮮奶,12/20前喝完')), [['鮮奶', 1, '2026-12-20', '冷藏']]);
+  assert.deepStrictEqual(brief(run('鮮奶,12/20,蛋,12/25')).map(x => [x[0], x[2]]), [['鮮奶', '2026-12-20'], ['蛋', '2026-12-25']]);
+  // 不知道是誰的日期、同一樣有兩個日期：不猜，留給使用者改
+  for (const s of ['鮮奶,蛋,12/20', '鮮奶 12/18,12/20']) {
+    const r = run(s);
+    assert.deepStrictEqual(r.skipped, ['12/20']);
+    assert.ok(!r.items.some(i => /12/.test(i.name)));
+  }
+});

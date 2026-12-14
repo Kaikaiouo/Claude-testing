@@ -1618,6 +1618,29 @@
     return `只有製造日期：${only.slice(0, 3).map(i => i.name).join('、')}${only.length > 3 ? ` 等 ${only.length} 項` : ''}。到期日是估算，請對照包裝；有標有效日期請一起打上。`;
   }
 
+  // 逗號隔開的「鮮奶,2瓶,冷藏,12/20」:只有數量、位置、日期的片段是在講前一樣,不是另一樣東西
+  const ONLY_COUNT = new RegExp(`(^|\\s)(?:[x\u00d7*X]\\s*\\d{1,2}|(?:\\d{1,2}|${CN_NUM})\\s*${END_MEASURE})(?=\\s|$)`, 'g');
+  function traitsOf(piece, today) {
+    let rest = `x ${piece}`.replace(new RegExp(`\\s[@\uff20]?\\s*\u653e?(?:${LOC_WORD})(?=\\s|$)`, 'g'), '').replace(ONLY_COUNT, '$1').trim();
+    rest = takePast(takePast(rest, MFG_DATE, today).line, BUY_DATE, today).line;
+    rest = takeShelf(rest).line.trim();
+    rest = rest.replace(/(?<=[\d\u865f\u65e5])\s*(?:\u4e4b|\u4ee5)?\u524d?\s*(?:\u8981|\u5f97)?(?:\u559d|\u5403|\u7528)\u5b8c$/, ' \u524d');
+    const dated = splitDate(rest, today);
+    return { only: (dated ? dated.name : rest).trim() === 'x', date: !!dated };
+  }
+  // 一行好幾樣、前面還有別樣沒寫日期時,單獨的日期不知道是誰的:標成 orphan 留給使用者改
+  function foldTraits(pieces, today) {
+    const out = [];
+    for (const piece of pieces) {
+      const raw = (piece || '').trim(); if (!raw) continue;
+      const t = traitsOf(raw, today), prev = out[out.length - 1];
+      if (!t.only || !prev || prev.orphan) { out.push({ raw, date: t.date }); continue; }
+      if (t.date && (prev.date || out.slice(0, -1).some(o => !o.date && !o.orphan))) { out.push({ raw, orphan: true }); continue; }
+      prev.raw = `${prev.raw} ${raw}`; prev.date = prev.date || t.date;
+    }
+    return out;
+  }
+
   // history:以前的物品,同名的沿用上次的類別、位置與保存天數;hints:拍照辨識到的類別(scanHints)
   // 位置的口語寫法
   const LOC_ALIAS = { 冷藏室: '冷藏', 冰箱: '冷藏', 冷凍庫: '冷凍', 冷凍室: '冷凍', 櫥櫃: '櫃子', 藥櫃: '藥箱' };
@@ -1638,12 +1661,13 @@
       const mark = PLACE_MARK.exec(line);
       if (mark && !mark[2]) { section = mark[1]; continue; }
       const place = mark ? mark[1] : section;
-      for (const raw of (mark ? mark[2] : line).replace(/^[ \t]*\d{1,2}[、）．](?!\d)/, '').split(/[\n\r,，、;；]+|(?<=[瓶盒包袋罐顆個條片組入把支根串束塊打]|[x×]\s?\d{1,2})\s*(?:跟|和|與|及|還有|以及)\s*(?=[^\s\d])/)) for (const pair of splitPairs(raw.trim())) for (const one of splitCounted(pair)) parts.push({ raw: one, place });
+      for (const { raw, orphan } of foldTraits((mark ? mark[2] : line).replace(/^[ \t]*\d{1,2}[、）．](?!\d)/, '').split(/[\n\r,，、;；]+|(?<=[瓶盒包袋罐顆個條片組入把支根串束塊打]|[x×]\s?\d{1,2})\s*(?:跟|和|與|及|還有|以及)\s*(?=[^\s\d])/), today)) for (const pair of splitPairs(raw.trim())) for (const one of splitCounted(pair)) parts.push({ raw: one, place, orphan });
     }
-    for (let { raw, place } of parts) {
+    for (let { raw, place, orphan } of parts) {
       raw = raw.replace(/^[\s\-•*·●]*\d+[.)](?!\d)\s*/, '').replace(/^[\s\-•*·●]+/, '').trim(); if (!raw) continue;
       let qty = 1, name = raw, m, given = null, forceLoc = null;
       at = place;
+      if (orphan) { skip(raw); continue; }
       const lm = name.match(new RegExp(`\\s*[@\uff20]\\s*(${LOC_WORD})\\s*`));
       if (lm) { forceLoc = locName(lm[1]); name = (name.slice(0, lm.index) + ' ' + name.slice(lm.index + lm[0].length)).trim(); }
       // 沒打 @ 但單獨隔開寫了位置(「豆腐 12/3 冷凍」):當作指定位置,否則日期會跟著黏在品名裡
