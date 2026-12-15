@@ -2570,3 +2570,24 @@ test('數量後面直接接溫層詞:分得出品名、數量、位置', () => {
   // 位置詞後面還有字是品名的一部分
   assert.strictEqual(HK.parseShopInput('2包冷凍食品')[0].location, undefined);
 });
+
+test('previewRows:一次新增的預覽列,含顏色分級與估算、已過期標示', () => {
+  const r = HK.parseBulk('鮮奶 x2 12/17\n雞蛋\n優格 2026/12/1\n豆腐 昨天買', '2026-12-15', []);
+  const rows = HK.previewRows(r.items, '2026-12-15');
+  assert.deepEqual(rows[0], { title: '鮮奶 ×2', about: '冷藏・乳製品', date: '12/17 週四', note: '', level: 'urgent' });
+  assert.equal(rows[1].note, '估算');
+  assert.equal(rows[2].level, 'expired');
+  assert.equal(rows[2].note, '已過期');
+  assert.match(rows[3].about, /12\/14 購買/);
+  assert.deepEqual(HK.previewRows([], '2026-12-15'), []);
+});
+
+test('數量 x2 後面接「明天」「週五」這類日期,不能被當成單位吃掉', () => {
+  const day = t => HK.parseBulk(t, '2026-12-15', []).items.map(i => [i.name, i.quantity, i.expiry, i.estimated]);
+  assert.deepEqual(day('鮮奶 x2 明天'), [['鮮奶', 2, '2026-12-16', false]]);
+  assert.deepEqual(day('鮮奶x2 後天'), [['鮮奶', 2, '2026-12-17', false]]);
+  assert.deepEqual(day('鮮奶 x2 週五'), [['鮮奶', 2, '2026-12-18', false]]);
+  assert.deepEqual(day('鮮奶 x2 月底'), [['鮮奶', 2, '2026-12-31', false]]);
+  assert.deepEqual(day('鮮奶 x2個').map(r => r.slice(0, 2)), [['鮮奶', 2]]);
+  assert.deepEqual(HK.parseShopInput('鮮奶 x2個').map(r => [r.name, r.quantity]), [['鮮奶', 2]]);
+});

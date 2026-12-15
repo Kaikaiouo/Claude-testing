@@ -782,6 +782,7 @@
   };
 
   let bulkCtl = null, scanHints = {}; // 這次面板裡拍照辨識到的類別
+  let bulkSaid = ''; // 目前畫面上的預覽摘要與提醒
   const bulkParse = () => HK.parseBulk($('bulkText').value, today(), state.items, scanHints);
   $('bulkScan').onclick = () => { if (bulkCtl) { bulkCtl.abort(); return; } $('bulkScanFile').click(); };
   $('bulkScanFile').onchange = async e => {
@@ -828,14 +829,9 @@
   onBackdrop('recipeWrap', closeRecipes);
 
   // 一次新增多項
-  // 預覽逐項列出到期日,加入前就能看出日期有沒有讀對
+  // 預覽逐項列出到期日,加入前就能看出日期有沒有讀對。要注意的事放在清單上面,項目多時才看得到
   const bulkSync = () => {
     const r = bulkParse(), lines = [];
-    if (r.items.length) {
-      lines.push(`將加入 ${r.items.length} 項：`);
-      for (const i of r.items.slice(0, 8)) lines.push(`${i.name}×${i.quantity}（${i.location}・${HK.shortDay(i.expiry, today())} 週${HK.weekdayName(i.expiry)}到期${i.estimated ? '，估算' : ''}${i.mfg ? `，${HK.shortDay(i.mfg, today())} 製造` : ''}${i.purchase !== today() ? `，${HK.shortDay(i.purchase, today())} 購買` : ''}）`);
-      if (r.items.length > 8) lines.push(`…還有 ${r.items.length - 8} 項`);
-    }
     const odd = r.items.filter(i => r.unknown.has(i.id));
     if (odd.length) {
       const days = [...new Set(odd.map(i => HK.daysLeft(i.expiry, today())))].join('、');
@@ -848,7 +844,22 @@
     const wrong = HK.dateProblemText(r.dateProblems); if (wrong) lines.push(wrong);
     const rest = r.skipped.filter(x => !r.dateProblems.some(p => p.raw === x));
     if (rest.length) lines.push(`略過無法辨識的：${rest.slice(0, 3).join('、')}${rest.length > 3 ? ` 等 ${rest.length} 行` : ''}`);
-    $('bulkPrev').textContent = lines.join('\n'); $('bulkSave').disabled = !r.items.length;
+    // 只讓摘要與提醒被螢幕報讀播報;清單每打一字就重唸太吵。內容沒變就不重填,同理
+    const count = r.items.length ? `將加入 ${r.items.length} 項` : '';
+    const said = [count, ...lines].join('\n');
+    if (said !== bulkSaid) {
+      bulkSaid = said; const msg = $('bulkMsg'); msg.textContent = '';
+      if (count) msg.append(el('p', 'bulkcount', count));
+      for (const t of lines) msg.append(el('p', 'bulkwarn', t));
+    }
+    const list = $('bulkPrev'); list.textContent = ''; list.hidden = !r.items.length;
+    for (const row of HK.previewRows(r.items, today())) {
+      const li = el('li'), what = el('div', 'what'), when = el('div', `when ${row.level}`);
+      what.append(el('b', '', row.title), el('small', '', row.about));
+      when.append(el('span', '', row.date)); if (row.note) when.append(el('small', '', row.note));
+      li.append(what, when); list.append(li);
+    }
+    $('bulkSave').disabled = !r.items.length;
   };
   $('bulkFromForm').onclick = () => {
     const line = HK.formToBulkLine({ name: $('fName').value, quantity: $('fQty').value, expiry: $('fExpiry').value, estimated: $('fEst').checked, location: $('fLoc').value }, today(), state.items);

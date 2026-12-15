@@ -1636,6 +1636,22 @@
     return `沒有讀成到期日（先用估算）：${odd.slice(0, 3).map(i => i.name).join('、')}${odd.length > 3 ? ` 等 ${odd.length} 項` : ''}。請改寫成明確日期，例如「${shortDay(addDays(today, 7), today)}」。`;
   }
 
+  // 「一次新增」預覽的每一列:品名數量、位置類別(另有製造/購買日才寫)、到期日與顏色分級
+  function previewRows(items, today) {
+    return (items || []).map(i => {
+      const about = [i.location, i.category];
+      if (i.mfg) about.push(`${shortDay(i.mfg, today)} 製造`);
+      if (i.purchase !== today) about.push(`${shortDay(i.purchase, today)} 購買`);
+      const days = daysLeft(i.expiry, today);
+      return {
+        title: `${i.name} \u00d7${i.quantity}`, about: about.join('\u30fb'),
+        date: `${shortDay(i.expiry, today)} \u9031${weekdayName(i.expiry)}`,
+        note: [days < 0 ? '\u5df2\u904e\u671f' : '', i.estimated ? '\u4f30\u7b97' : ''].filter(Boolean).join('\u30fb'),
+        level: status(days),
+      };
+    });
+  }
+
   // 只寫了製造日期:到期日是從購買日估的,放了一陣子的東西會估得太晚,要講清楚
   function mfgOnlyText(items) {
     const only = (items || []).filter(i => i.mfg && i.estimated);
@@ -1674,6 +1690,8 @@
   // 「水餃2包冷凍」:數量後面直接接位置,補一個空格讓數量和位置都讀得到。
   // 位置詞後面還有字就不動(「2包冷凍食品」是品名)
   const spaceLoc = text => text.replace(new RegExp(`((?:\\d{1,2}|${CN_NUM})\\s*${END_MEASURE})(?=(?:${LOC_WORD})(?=[\\s,\\uff0c\\u3001;\\uff1b]|$))`, 'gm'), '$1 ');
+  // 行尾的「x2」「x2個」(一次新增用)。後面兩個字以內當單位,但「明天」「週五」「月底」是日期,不能吃掉
+  const X_COUNT = /^(.*?)\s*[x×*X]\s*(\d{1,4})\s*(?![^\s\d]?[\u5929\u9031\u5468\u5e95\u672b])[^\s\d]{0,2}$/;
   const BULK_MAX = 50; // 一次新增的上限
   function parseBulk(text, today, history = [], hints = {}) {
     const unknown = new Set();
@@ -1724,10 +1742,10 @@
       // 日期後面又寫數量(「鮮奶 12/3 x2」「鮮奶 12/3 2瓶」):先把數量拿掉,日期才在結尾
       name = dateLast(normalizeCount(name));
       let counted = false;
-      if ((m = name.match(/^(.*?)\s*[x×*X]\s*(\d{1,4})\s*[^\s\d]{0,2}$/)) || (m = name.match(/^(.*?)\s+(\d{1,2})\s*(?:個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根|串|束|塊)$/))) { name = m[1]; qty = +m[2]; counted = true; }
+      if ((m = name.match(X_COUNT)) || (m = name.match(/^(.*?)\s+(\d{1,2})\s*(?:個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根|串|束|塊)$/))) { name = m[1]; qty = +m[2]; counted = true; }
       let dated = splitDate(name, today);
       if (dated) { name = dated.name; given = dated.date; }
-      if (!counted && (m = name.match(/^(.*?)\s*[x×*X]\s*(\d{1,4})\s*[^\s\d]{0,2}$/))) { name = m[1]; qty = +m[2]; counted = true; }
+      if (!counted && (m = name.match(X_COUNT))) { name = m[1]; qty = +m[2]; counted = true; }
       // 要在下面抓數量之前檢查,不然「2/30」的 30 會先被當成數量
       if (!given && noSuchDay(name, today)) { badDate(raw, 'day'); continue; }
       // 緊接在英文字母後、又沒有單位的數字是品名的一部分(維他命B12、輔酵素Q10),不是數量
@@ -1870,7 +1888,7 @@ ${lines}
     return { days, overdue, later };
   }
 
-  const api = { thawItem, overText, dateProblemText, mfgOnlyText, readDraft, draftText, formToBulkLine, appendLine, undoneDraft, csvText, keepUntouched, estAfterTyping, photoResize, unreadDateText, scanFill, aiError, pasteToLine, weekdayName, pendingOnList, onHand, onHandText, stockedHits, stockedText, reopenItem, doneMark, finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, statusText, syncRetryDelay, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, sameContent, mergeStates, syncPlan, nextStamp, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, parseShopInput, addShopping, stepShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, discardItem, discardOne, undoDiscardOne, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanHints, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
+  const api = { thawItem, overText, dateProblemText, mfgOnlyText, readDraft, draftText, formToBulkLine, appendLine, undoneDraft, csvText, keepUntouched, estAfterTyping, photoResize, unreadDateText, previewRows, scanFill, aiError, pasteToLine, weekdayName, pendingOnList, onHand, onHandText, stockedHits, stockedText, reopenItem, doneMark, finishedText, shortDay, saveErrorText, CLOUD_LIMIT, cloudBytes, cloudLevel, syncText, statusText, syncRetryDelay, bannerText, doneNote, cleanState, upcoming, CATEGORIES, LOCATIONS, SHELF_DAYS, todayStr, fmtDate, parseDay, addDays, addMonths, daysLeft, status, suggestExpiry, makeItem, sortByExpiry, SORTS, sortItems, filterItems, summarize, titleFor, sortDone, pruneDone, pickNewer, syncAction, sameContent, mergeStates, syncPlan, nextStamp, adoptState, fromOtherTab, reminderDaysFrom, toICS, stats, exportBackup, parseBackup, mergeItems, mergeDiff, undoMerge, restoreText, newSamples, makeShopItem, parseShopInput, addShopping, stepShopping, sortShopping, groupShopping, shopDefaults, estimateExpiry, shopToForm, shopBoughtToItems, shopPutText, expiringText, shoppingText, toCSV, parseCSV, decodeCSV, applyEdit, dateWarnings, backupDue, findDuplicate, knownNames, frequentNames, shopSuggestions, recallItem, guessCategory, parseBulk, finishItem, discardItem, discardOne, undoDiscardOne, finishExpired, restoreItems, removeItem, reinsertItem, removeShopping, restoreShopping, MILK_TYPES, milkPreset, OPENED_DAYS, openedDays, okOpenDays, openItem, openOne, unopenItem, freezeItem, canFreeze, freezeText, freezeSoon, unfreezeItem, FREEZE_DAYS, scanPrompt, parseScan, scanMultiPrompt, parseScanMulti, scanHints, scanToBulkText, recipeCandidates, recipePrompt, parseRecipes, sampleItems, newId };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.HK = api;
 })();
