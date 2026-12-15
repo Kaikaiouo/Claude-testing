@@ -2591,3 +2591,16 @@ test('數量 x2 後面接「明天」「週五」這類日期,不能被當成單
   assert.deepEqual(day('鮮奶 x2個').map(r => r.slice(0, 2)), [['鮮奶', 2]]);
   assert.deepEqual(HK.parseShopInput('鮮奶 x2個').map(r => [r.name, r.quantity]), [['鮮奶', 2]]);
 });
+
+test('一次新增:按掉的項目不加入,改其他行不影響,改到那一行就算新的', () => {
+  const T = '2026-12-15';
+  const a = HK.parseBulk('鮮奶\n雞蛋', T);
+  const off = new Set([a.keys.get(a.items[0].id)]);
+  const names = text => HK.keptItems(HK.parseBulk(text, T), off).map(i => i.name);
+  assert.deepEqual(names('鮮奶\n雞蛋'), ['雞蛋']);
+  assert.deepEqual(names('豆腐\n鮮奶 x2\n雞蛋'), ['豆腐', '雞蛋']);
+  assert.deepEqual(names('鮮奶 12/20\n雞蛋'), ['鮮奶', '雞蛋']);
+  const d = HK.readDraft(JSON.stringify({ text: '鮮奶', day: T, off: [...off, 3, null] }), T);
+  assert.deepEqual(d.off, [...off]);
+  assert.deepEqual(HK.readDraft(JSON.stringify({ text: '鮮奶', day: T }), T).off, []);
+});
