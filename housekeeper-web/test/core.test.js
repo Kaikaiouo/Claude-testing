@@ -2604,3 +2604,16 @@ test('一次新增:按掉的項目不加入,改其他行不影響,改到那一�
   assert.deepEqual(d.off, [...off]);
   assert.deepEqual(HK.readDraft(JSON.stringify({ text: '鮮奶', day: T }), T).off, []);
 });
+
+test('數量單位:杯、箱(優格3杯、鮮奶一箱);保溫杯、冰箱收納盒不受影響', () => {
+  const one = s => { const r = HK.parseBulk(s, T).items; return r.map(i => [i.name, i.quantity]); };
+  assert.deepEqual(one('優格3杯 12/20'), [['優格', 3]]);
+  assert.deepEqual(one('優格 3杯 下週三到期'), [['優格', 3]]);
+  assert.deepEqual(one('優格兩杯'), [['優格', 2]]);
+  assert.deepEqual(one('3杯優格'), [['優格', 3]]);
+  assert.deepEqual(one('鮮奶一箱 冷藏'), [['鮮奶', 1]]);
+  assert.deepEqual(one('優格3杯 蛋一盒'), [['優格', 3], ['蛋', 1]]);
+  assert.deepEqual(one('保溫杯'), [['保溫杯', 1]]);
+  assert.deepEqual(one('冰箱收納盒'), [['冰箱收納盒', 1]]);
+  assert.deepEqual(HK.parseShopInput('優格3杯、鮮奶一箱').map(x => [x.name, x.quantity]), [['優格', 3], ['鮮奶', 1]]);
+});

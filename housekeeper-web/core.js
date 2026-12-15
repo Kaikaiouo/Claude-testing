@@ -520,7 +520,7 @@
     });
   }
   // 自己分享出去的列,品名結尾像數量(「雞蛋10入」「衛生紙(12包)」)時補上 x1,貼回來才不會被當成買了 10 個
-  const looksCounted = name => normalizeCount(name) !== name || /[x×*X]\s*\d{1,4}$/.test(name) || /\d\s*(?:個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根|串|束|塊)?$/.test(name) && !/[A-Za-z]\d+$/.test(name);
+  const looksCounted = name => normalizeCount(name) !== name || /[x×*X]\s*\d{1,4}$/.test(name) || /\d\s*(?:個|瓶|包|盒|顆|條|片|袋|罐|杯|箱|組|入|把|支|根|串|束|塊)?$/.test(name) && !/[A-Za-z]\d+$/.test(name);
   const keepName = (name, qty) => (qty ? `${name} x${qty}` : looksCounted(name) ? `${name} x1` : name);
   // full:保留到期日與位置(一次新增用);否則只留品名與數量(購物清單用)
   const sharedRow = (line, full) => line.replace(SHARED_ROW, (_, name, qty, loc, date, est) => `${keepName(name, qty)}${full ? ` ${date}${est ? ' \u4f30\u7b97' : ''} @${loc}` : ''}`);
@@ -545,7 +545,7 @@
   }
 
   // 「鮮奶2瓶 蛋一盒」:只用空格隔開時,每一段都是「品名+數量」才分項;有一段不是就整行不動
-  const COUNT_END = new RegExp('(?:(?<![\\d十])(?:\\d{1,2}|[一二兩三四五六七八九十]{1,3})\\s*(?:個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根|串|束|塊)|\\s*[x×*X]\\s?\\d{1,2})(?=\\s+|$)', 'g');
+  const COUNT_END = new RegExp('(?:(?<![\\d十])(?:\\d{1,2}|[一二兩三四五六七八九十]{1,3})\\s*(?:個|瓶|包|盒|顆|條|片|袋|罐|杯|箱|組|入|把|支|根|串|束|塊)|\\s*[x×*X]\\s?\\d{1,2})(?=\\s+|$)', 'g');
   function splitCounted(line) {
     const tail = new RegExp(`\\s+(?:[@\uff20]\\s*)?(?:${LOC_WORD})$`).exec(line);
     const body = tail ? line.slice(0, tail.index) : line, out = []; let from = 0;
@@ -579,7 +579,7 @@
       const tail = new RegExp(`\\s+(?:[@＠]\\s*)?(${LOC_WORD})$`).exec(full);
       const line = tail ? full.slice(0, tail.index) : full;
       const m = /^(.*?)\s*[x×*X]\s*(\d{1,4})\s*[^\s\d]{0,2}$/.exec(line)
-        || /^(.*?\D)\s*(?<!\d)(\d{1,2})\s*(?:個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根|串|束|塊)$/.exec(line)
+        || /^(.*?\D)\s*(?<!\d)(\d{1,2})\s*(?:個|瓶|包|盒|顆|條|片|袋|罐|杯|箱|組|入|把|支|根|串|束|塊)$/.exec(line)
         || /^(.*?[^\sA-Za-z\d\-.\/])\s+(\d{1,2})$/.exec(line);
       const name = m ? m[1].trim() : '', qty = m ? +m[2] : 0;
       const item = name && qty >= 1 && qty <= 99 && !/[\/.\-:]$/.test(name) ? { name, quantity: qty } : { name: tail ? raw.replace(new RegExp(`\\s+(?:[@\uff20]\\s*)?(?:${LOC_WORD})$`), '') : raw, quantity: 1 };
@@ -739,7 +739,7 @@
   function csvQuantity(cell) {
     const t = halfWidth(cell).trim();
     if (!t) return { value: 1, adjusted: false };
-    const m = /^(\d+|[一兩二三四五六七八九十]{1,3})\s*(?:個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根|串|束|塊)?$/.exec(t);
+    const m = /^(\d+|[一兩二三四五六七八九十]{1,3})\s*(?:個|瓶|包|盒|顆|條|片|袋|罐|杯|箱|組|入|把|支|根|串|束|塊)?$/.exec(t);
     const n = m ? cnNumber(m[1]) : Math.round(Number(t));
     if (n === 0) return { value: 0, adjusted: false };
     if (n >= 1) return { value: Math.min(99, n), adjusted: n > 99 };
@@ -1504,7 +1504,7 @@
   // 一行打了好幾組「品名 日期」(「牛奶 12/20 雞蛋 12/30」):拆開,不然前一組會黏進品名。
   // 整行都是這個形狀才拆;品名位置出現日期標籤、位置詞就不拆
   const PAIR_DATE = '(?:(?:20\\d{2}|1\\d{2})[-/.])?\\d{1,2}(?:[/.]\\d{1,2}|月\\d{1,2}[日號]?)';
-  const PAIR_QTY = '(?:\\s*[x×*X]\\s*\\d{1,2}|\\s+\\d{1,2}[瓶盒包袋罐顆個條])?';
+  const PAIR_QTY = '(?:\\s*[x×*X]\\s*\\d{1,2}|\\s+\\d{1,2}[瓶盒包袋罐杯箱顆個條])?';
   const PAIR = `[^\\d\\s]*[\\u4e00-\\u9fff][^\\d\\s]*${PAIR_QTY}\\s+${PAIR_DATE}${PAIR_QTY}`;
   const PAIRS = new RegExp(`^${PAIR}(?:\\s+${PAIR})+$`);
   const NOT_PAIR_NAME = /^(?:製造|生產|出廠|購|買|開封|有效|保存|賞味|效期|期限|到期|過期|至|到|exp)|^(?:放)?(?:冷藏|冷凍|常溫|冰箱|櫥櫃|櫃子|藥櫃|藥箱)|(?:日期|期限|效期|到期|製造|購買|購入|開封|買的?)$/i;
@@ -1593,14 +1593,14 @@
 
   // 中文數量與寫在前面的數量:「鮮奶兩瓶」→「鮮奶 2瓶」、「兩瓶鮮奶」「2盒雞蛋」→「鮮奶 x2」。
   // 一定要接量詞才算(三明治、五花肉、九層塔是品名);「一條根」「四個月…」「五片裝…」也不是數量
-  const MEASURE = '(?:個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根)';
+  const MEASURE = '(?:個|瓶|包|盒|顆|條|片|袋|罐|杯|箱|組|入|把|支|根)';
   // 只在行尾認的量詞:放行首會誤切品名(「一串心」)
-  const END_MEASURE = '(?:個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根|串|束|塊)';
+  const END_MEASURE = '(?:個|瓶|包|盒|顆|條|片|袋|罐|杯|箱|組|入|把|支|根|串|束|塊)';
   const CN_NUM = '(?:[二兩三四五六七八九]?十[一二三四五六七八九]?|[一二兩三四五六七八九])';
   // 行尾只換中文數字(阿拉伯數字原本的規則就認得);行首兩種都換,但「入」多半是包裝規格(3入組衛生紙)
   const NUM_SUFFIX = new RegExp(`(?<![一二兩三四五六七八九十第])\\s*(${CN_NUM})(${END_MEASURE})(?=\\s|$)`);
   const NUM_PREFIX = new RegExp(`^(${CN_NUM}|\\d{1,2})(?!入)(${MEASURE})(?![月裝入])\\s*(\\D.*)$`);
-  const NOT_COUNT = /^(?:[一二兩三\d]條根|三支雨傘)/; // 以數字開頭的商品名
+  const NOT_COUNT = /^(?:[一二兩三\d]條根|三支雨傘|三杯)/; // 以數字開頭的商品名
   function cnNumber(s) {
     if (/^\d+$/.test(s)) return +s;
     const d = c => (c === '兩' ? 2 : '一二三四五六七八九'.indexOf(c) + 1);
@@ -1613,7 +1613,7 @@
   const DOZEN_PREFIX = new RegExp(`^${DOZEN}(?![火拋包蠟掃字印氣])\\s*(\\D.*)$`);
   const dozens = n => (n === '半' ? 6 : cnNumber(n) * 12);
   // 「鮮奶(2瓶)」「豆腐(兩盒)」:括號裡的少量數字是買了幾個;「魚油(90顆)」「衛生紙(6入)」是包裝規格,不動
-  const PAREN_COUNT = new RegExp(`\\s*[(\\uff08]\\s*(${CN_NUM}|\\d{1,2})\\s*(瓶|包|盒|顆|條|袋|罐|組|個|支|根|把|串|束|塊)\\s*[)\\uff09](?=\\s|$)`);
+  const PAREN_COUNT = new RegExp(`\\s*[(\\uff08]\\s*(${CN_NUM}|\\d{1,2})\\s*(瓶|包|盒|顆|條|袋|罐|杯|箱|組|個|支|根|把|串|束|塊)\\s*[)\\uff09](?=\\s|$)`);
   function normalizeCount(text) {
     const counted = /[x×*X]\s*\d{1,4}(?!\d)/.test(text); // 已經寫了 x3,括號裡的是包裝規格
     const line = text.replace(PAREN_COUNT, (all, n, unit, at) => (!counted && at > 0 && cnNumber(n) >= 1 && cnNumber(n) <= 12 ? ` ${n}${unit}` : all));
@@ -1710,7 +1710,7 @@
       const mark = PLACE_MARK.exec(line);
       if (mark && !mark[2]) { section = mark[1]; continue; }
       const place = mark ? mark[1] : section;
-      for (const { raw, orphan } of foldTraits((mark ? mark[2] : line).replace(/^[ \t]*\d{1,2}[、）．](?!\d)/, '').split(/[\n\r,，、;；]+|(?<=[瓶盒包袋罐顆個條片組入把支根串束塊打]|[x×]\s?\d{1,2})\s*(?:跟|和|與|及|還有|以及)\s*(?=[^\s\d])/), today)) for (const pair of splitPairs(raw.trim())) for (const one of splitCounted(pair)) parts.push({ raw: one, place, orphan });
+      for (const { raw, orphan } of foldTraits((mark ? mark[2] : line).replace(/^[ \t]*\d{1,2}[、）．](?!\d)/, '').split(/[\n\r,，、;；]+|(?<=[瓶盒包袋罐杯箱顆個條片組入把支根串束塊打]|[x×]\s?\d{1,2})\s*(?:跟|和|與|及|還有|以及)\s*(?=[^\s\d])/), today)) for (const pair of splitPairs(raw.trim())) for (const one of splitCounted(pair)) parts.push({ raw: one, place, orphan });
     }
     for (let { raw, place, orphan } of parts) {
       raw = raw.replace(/^[\s\-•*·●]*\d+[.)](?!\d)\s*/, '').replace(/^[\s\-•*·●]+/, '').trim(); if (!raw) continue;
@@ -1745,14 +1745,14 @@
       // 日期後面又寫數量(「鮮奶 12/3 x2」「鮮奶 12/3 2瓶」):先把數量拿掉,日期才在結尾
       name = dateLast(normalizeCount(name));
       let counted = false;
-      if ((m = name.match(X_COUNT)) || (m = name.match(/^(.*?)\s+(\d{1,2})\s*(?:個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根|串|束|塊)$/))) { name = m[1]; qty = +m[2]; counted = true; }
+      if ((m = name.match(X_COUNT)) || (m = name.match(/^(.*?)\s+(\d{1,2})\s*(?:個|瓶|包|盒|顆|條|片|袋|罐|杯|箱|組|入|把|支|根|串|束|塊)$/))) { name = m[1]; qty = +m[2]; counted = true; }
       let dated = splitDate(name, today);
       if (dated) { name = dated.name; given = dated.date; }
       if (!counted && (m = name.match(X_COUNT))) { name = m[1]; qty = +m[2]; counted = true; }
       // 要在下面抓數量之前檢查,不然「2/30」的 30 會先被當成數量
       if (!given && noSuchDay(name, today)) { badDate(raw, 'day'); continue; }
       // 緊接在英文字母後、又沒有單位的數字是品名的一部分(維他命B12、輔酵素Q10),不是數量
-      if (!counted && (m = name.match(/^(.*?\D)\s*(\d{1,2})\s*(個|瓶|包|盒|顆|條|片|袋|罐|組|入|把|支|根|串|束|塊)?$/)) && (m[3] || !/[A-Za-z]\d+$/.test(name))) {
+      if (!counted && (m = name.match(/^(.*?\D)\s*(\d{1,2})\s*(個|瓶|包|盒|顆|條|片|袋|罐|杯|箱|組|入|把|支|根|串|束|塊)?$/)) && (m[3] || !/[A-Za-z]\d+$/.test(name))) {
         name = m[1].trim(); qty = +m[2];
         // 「鮮奶 12/5 2」(試算表貼上常見):拿掉數量後日期才在結尾
         if (!dated && (dated = splitDate(name, today))) { name = dated.name; given = dated.date; }
